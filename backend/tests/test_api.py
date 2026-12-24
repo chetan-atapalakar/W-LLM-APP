@@ -403,9 +403,18 @@ def test_anthropic_model_catalogue_uses_documented_bearer_auth():
         assert request.headers["authorization"] == "Bearer claude-catalogue-key"
         assert request.headers["anthropic-version"] == "2026-10-21"
         assert request.url.params["limit"] == "1000"
+        assert request.url.params["lifecycle[]"] == "active"
         return httpx.Response(
             200,
-            json={"data": [{"id": "claude-model-a"}, {"id": "claude-model-b"}], "has_more": False},
+            json={
+                "data": [
+                    {"id": "claude-model-new", "lifecycle": "active"},
+                    {"id": "claude-model-retired", "lifecycle": "retired"},
+                    {"id": "claude-model-old", "lifecycle": "deprecated"},
+                    {"id": "claude-model-next", "lifecycle": "active"},
+                ],
+                "has_more": False,
+            },
         )
 
     config = ModelConfig(
@@ -420,4 +429,4 @@ def test_anthropic_model_catalogue_uses_documented_bearer_auth():
     models = asyncio.run(
         list_provider_models(config, transport=httpx.MockTransport(handler))
     )
-    assert models == ["claude-model-a", "claude-model-b"]
+    assert models == ["claude-model-new", "claude-model-next"]
