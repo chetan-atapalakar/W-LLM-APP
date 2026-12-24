@@ -97,7 +97,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 model = record.model,
                 createdAt = record.createdAt,
                 updatedAt = record.updatedAt,
-                messages = item.messages.sortedBy { it.position }.map { ChatMessage(it.role, it.content) }
+                messages = item.messages.sortedBy { it.position }.map { ChatMessage(it.role, it.content) },
+                pinned = record.pinned
             )
         }
     }
