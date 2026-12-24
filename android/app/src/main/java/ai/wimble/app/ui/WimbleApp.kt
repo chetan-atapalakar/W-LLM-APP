@@ -211,7 +211,6 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                     conversations = savedConversations,
                     onOpen = { conversation ->
                         viewModel.openConversation(conversation.id)
-                        selectedModel = conversation.model
                         selectedTab = "Chat"
                     },
                     onDelete = { id -> viewModel.deleteConversation(id) },
