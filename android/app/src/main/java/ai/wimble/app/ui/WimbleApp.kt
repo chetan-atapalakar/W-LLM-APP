@@ -280,8 +280,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (viewModel.setBaseUrl(url)) {
-                        viewModel.setGatewayToken(gatewayToken)
+                    if (viewModel.setBaseUrl(url) && viewModel.setGatewayToken(gatewayToken)) {
                         prefs.edit().putString("api_base_url", viewModel.baseUrl).apply()
                         showSettings = false
                         urlDraftError = null

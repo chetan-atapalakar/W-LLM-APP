@@ -139,12 +139,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setGatewayToken(value: String) {
+    fun setGatewayToken(value: String): Boolean {
         val normalized = value.trim()
-        tokenStore.write(normalized)
-        gatewayToken = normalized
-        api = ChatApi(baseUrl, gatewayToken)
-        refreshModels()
+        return try {
+            tokenStore.write(normalized)
+            gatewayToken = normalized
+            api = ChatApi(baseUrl, gatewayToken)
+            refreshModels()
+            baseUrlError = null
+            true
+        } catch (exception: Exception) {
+            baseUrlError = "Could not securely store the gateway token: ${exception.message ?: "device security error"}"
+            false
+        }
     }
 
     private fun persistCurrent() {

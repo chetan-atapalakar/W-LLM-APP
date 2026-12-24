@@ -199,10 +199,12 @@ class ChatApi(baseUrl: String, gatewayToken: String = "") {
 
         fun isLocalDevelopmentHost(host: String): Boolean {
             if (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2") return true
-            if (host.startsWith("10." ) || host.startsWith("192.168.")) return true
-            if (host.startsWith("172.")) {
-                val secondOctet = host.removePrefix("172.").substringBefore(".").toIntOrNull()
-                return secondOctet in 16..31
+            if (host == "::1") return true
+            val octets = host.split(".").mapNotNull { it.toIntOrNull() }
+            if (octets.size == 4 && octets.all { it in 0..255 }) {
+                if (octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
+                    (octets[0] == 172 && octets[1] in 16..31) || octets[0] == 127
+                ) return true
             }
             return false
         }

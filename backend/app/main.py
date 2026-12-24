@@ -27,7 +27,7 @@ def verify_gateway_access(authorization: str | None) -> None:
     if (
         scheme.lower() != "bearer"
         or not supplied_token
-        or not hmac.compare_digest(supplied_token, expected_token)
+        or not hmac.compare_digest(supplied_token.encode("utf-8"), expected_token.encode("utf-8"))
     ):
         raise HTTPException(status_code=401, detail="A valid Wimble gateway token is required.")
 

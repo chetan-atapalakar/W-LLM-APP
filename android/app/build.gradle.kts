@@ -13,6 +13,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        manifestPlaceholders["allowCleartextTraffic"] = "false"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,6 +21,10 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    buildTypes {
+        debug { manifestPlaceholders["allowCleartextTraffic"] = "true" }
+        release { manifestPlaceholders["allowCleartextTraffic"] = "false" }
     }
     buildFeatures { compose = true }
 }

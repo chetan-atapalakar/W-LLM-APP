@@ -75,7 +75,7 @@ async def stream_chat(config: ModelConfig, messages: list[dict], temperature: fl
     timeout = httpx.Timeout(120.0, connect=15.0, write=30.0, pool=15.0)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
         async with client.stream("POST", url, headers=headers, json=payload) as response:
-            if response.is_error:
+            if not response.is_success:
                 # Do not echo arbitrary provider response bodies into the mobile client.
                 raise RuntimeError(f"Provider returned HTTP {response.status_code}. Check server-side API configuration.")
 
