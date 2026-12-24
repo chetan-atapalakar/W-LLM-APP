@@ -268,7 +268,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                         onValueChange = { gatewayToken = it },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        placeholder = { Text("Optional in development") }
+                        placeholder = { Text("Your gateway access token") }
                     )
                     Spacer(Modifier.height(7.dp))
                     Text("This is the Wimble gateway access token, not a provider API key. It is encrypted with Android Keystore. Provider keys stay on the backend.", color = muted, fontSize = 11.sp)

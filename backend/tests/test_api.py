@@ -18,6 +18,7 @@ def test_wimble_model_identities_are_exposed_in_development():
     original_environment = settings.app_env
     settings.wimble_gateway_token = ""
     settings.app_env = "development"
+    settings.allow_unauthenticated_development = True
     try:
         response = client.get("/v1/models")
         assert response.status_code == 200
@@ -35,8 +36,10 @@ def test_wimble_model_identities_are_exposed_in_development():
 def test_gateway_rejects_missing_or_invalid_token():
     original_token = settings.wimble_gateway_token
     original_environment = settings.app_env
+    original_allow_unauthenticated = settings.allow_unauthenticated_development
     settings.wimble_gateway_token = "test-gateway-token"
     settings.app_env = "development"
+    settings.allow_unauthenticated_development = False
     try:
         assert client.get("/v1/models").status_code == 401
         assert client.get(
@@ -51,6 +54,7 @@ def test_gateway_rejects_missing_or_invalid_token():
     finally:
         settings.wimble_gateway_token = original_token
         settings.app_env = original_environment
+        settings.allow_unauthenticated_development = original_allow_unauthenticated
 
 
 def test_production_refuses_to_run_without_gateway_token():
@@ -58,6 +62,7 @@ def test_production_refuses_to_run_without_gateway_token():
     original_environment = settings.app_env
     settings.wimble_gateway_token = ""
     settings.app_env = "production"
+    settings.allow_unauthenticated_development = True
     try:
         response = client.get("/v1/models")
         assert response.status_code == 503
@@ -66,11 +71,28 @@ def test_production_refuses_to_run_without_gateway_token():
         settings.app_env = original_environment
 
 
+def test_development_requires_explicit_unauthenticated_opt_in():
+    original_token = settings.wimble_gateway_token
+    original_environment = settings.app_env
+    original_allow_unauthenticated = settings.allow_unauthenticated_development
+    settings.wimble_gateway_token = ""
+    settings.app_env = "development"
+    settings.allow_unauthenticated_development = False
+    try:
+        response = client.get("/v1/models")
+        assert response.status_code == 503
+    finally:
+        settings.wimble_gateway_token = original_token
+        settings.app_env = original_environment
+        settings.allow_unauthenticated_development = original_allow_unauthenticated
+
+
 def test_unconfigured_model_returns_clear_503():
     original_token = settings.wimble_gateway_token
     original_environment = settings.app_env
     settings.wimble_gateway_token = ""
     settings.app_env = "development"
+    settings.allow_unauthenticated_development = True
     try:
         response = client.post(
             "/v1/chat/completions",

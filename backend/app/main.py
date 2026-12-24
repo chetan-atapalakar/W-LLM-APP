@@ -16,12 +16,15 @@ def verify_gateway_access(authorization: str | None) -> None:
     expected_token = settings.wimble_gateway_token.strip()
 
     if not expected_token:
-        if settings.app_env.lower() in {"production", "prod"}:
-            raise HTTPException(
-                status_code=503,
-                detail="Gateway access is not configured on the server.",
-            )
-        return
+        if (
+            settings.app_env.lower() in {"development", "dev"}
+            and settings.allow_unauthenticated_development
+        ):
+            return
+        raise HTTPException(
+            status_code=503,
+            detail="Gateway access is not configured. Set WIMBLE_GATEWAY_TOKEN on the server.",
+        )
 
     scheme, _, supplied_token = (authorization or "").partition(" ")
     if (
