@@ -14,7 +14,10 @@ import ai.wimble.app.data.MessageEntity
 import ai.wimble.app.data.WimbleDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import java.util.UUID
 
 data class ChatMessage(val role: String, val content: String)
@@ -36,6 +39,12 @@ data class SavedConversation(
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val database = WimbleDatabase.get(application)
     private val dao = database.conversationDao()
+    private val persistenceMutex = Mutex()
+
+    private var activeChatCall: Call? = null
+    private var activeModelCall: Call? = null
+    private var requestGeneration = 0L
+    private var modelRefreshGeneration = 0L
 
     var state by mutableStateOf(ChatUiState())
         private set
@@ -47,6 +56,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var baseUrl by mutableStateOf("http://10.0.2.2:8000/")
         private set
+    var baseUrlError by mutableStateOf<String?>(null)
+        private set
     var modelAvailability by mutableStateOf<Map<String, Boolean>>(emptyMap())
         private set
     var modelStatusMessage by mutableStateOf<String?>(null)
@@ -54,37 +65,74 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private var api = ChatApi(baseUrl)
 
-    init { refreshConversations() }
+    init {
+        refreshConversations()
+    }
 
     fun refreshConversations() {
         viewModelScope.launch(Dispatchers.IO) {
-            val saved = dao.getAll().map { item ->
-                val record = item.conversation
-                SavedConversation(
-                    id = record.id,
-                    title = record.title,
-                    model = record.model,
-                    createdAt = record.createdAt,
-                    updatedAt = record.updatedAt,
-                    messages = item.messages.sortedBy { it.position }.map { ChatMessage(it.role, it.content) }
-                )
+            runCatching {
+                persistenceMutex.withLock { loadConversationRecords() }
+            }.onSuccess { saved ->
+                withContext(Dispatchers.Main.immediate) { conversations = saved }
+            }.onFailure { exception ->
+                withContext(Dispatchers.Main.immediate) {
+                    state = state.copy(error = "Could not load Library: ${exception.message ?: "database error"}")
+                }
             }
-            withContext(Dispatchers.Main) { conversations = saved }
+        }
+    }
+
+    private suspend fun loadConversationRecords(): List<SavedConversation> {
+        return dao.getAll().map { item ->
+            val record = item.conversation
+            SavedConversation(
+                id = record.id,
+                title = record.title,
+                model = record.model,
+                createdAt = record.createdAt,
+                updatedAt = record.updatedAt,
+                messages = item.messages.sortedBy { it.position }.map { ChatMessage(it.role, it.content) }
+            )
         }
     }
 
     fun refreshModels() {
-        api.fetchModels(
-            onResult = { availability -> modelAvailability = availability; modelStatusMessage = null },
-            onError = { message -> modelStatusMessage = message }
+        val generation = ++modelRefreshGeneration
+        activeModelCall?.cancel()
+        activeModelCall = api.fetchModels(
+            onResult = { availability ->
+                if (generation == modelRefreshGeneration) {
+                    modelAvailability = availability
+                    modelStatusMessage = null
+                    activeModelCall = null
+                }
+            },
+            onError = { message ->
+                if (generation == modelRefreshGeneration) {
+                    modelStatusMessage = message
+                    activeModelCall = null
+                }
+            }
         )
     }
 
-    fun setBaseUrl(value: String) {
-        val normalized = value.trim()
-        if (normalized.isBlank()) return
-        baseUrl = if (normalized.endsWith('/')) normalized else normalized + "/"
-        api = ChatApi(baseUrl)
+    fun setBaseUrl(value: String): Boolean {
+        return try {
+            val candidate = ChatApi(value)
+            val normalized = value.trim().let { if (it.endsWith("/")) it else "$it/" }
+            cancelActiveRequest()
+            activeModelCall?.cancel()
+            modelRefreshGeneration++
+            baseUrl = normalized
+            api = candidate
+            baseUrlError = null
+            modelAvailability = emptyMap()
+            true
+        } catch (exception: IllegalArgumentException) {
+            baseUrlError = exception.message ?: "Invalid backend URL."
+            false
+        }
     }
 
     private fun persistCurrent() {
@@ -97,64 +145,110 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ?.replace("\n", " ")?.trim()?.take(52)?.ifBlank { "New conversation" }
             ?: "New conversation"
         val model = activeModel
-        val messageRows = snapshot.mapIndexed { index, message ->
-            MessageEntity(conversationId = id, role = message.role, content = message.content, position = index)
+        val rows = snapshot.mapIndexed { index, message ->
+            MessageEntity(
+                conversationId = id,
+                role = message.role,
+                content = message.content,
+                position = index
+            )
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            database.withTransaction {
-                val existing = dao.getConversation(id)
-                dao.upsertConversation(ConversationEntity(
-                    id = id,
-                    title = title,
-                    model = model,
-                    createdAt = existing?.createdAt ?: now,
-                    updatedAt = now
-                ))
-                dao.deleteMessages(id)
-                if (messageRows.isNotEmpty()) dao.insertMessages(messageRows)
+            runCatching {
+                persistenceMutex.withLock {
+                    database.withTransaction {
+                        val existing = dao.getConversation(id)
+                        dao.upsertConversation(
+                            ConversationEntity(
+                                id = id,
+                                title = title,
+                                model = model,
+                                createdAt = existing?.createdAt ?: now,
+                                updatedAt = now
+                            )
+                        )
+                        dao.deleteMessages(id)
+                        if (rows.isNotEmpty()) dao.insertMessages(rows)
+                    }
+                    loadConversationRecords()
+                }
+            }.onSuccess { saved ->
+                withContext(Dispatchers.Main.immediate) { conversations = saved }
+            }.onFailure { exception ->
+                withContext(Dispatchers.Main.immediate) {
+                    state = state.copy(error = "Could not save conversation: ${exception.message ?: "database error"}")
+                }
             }
-            refreshConversations()
         }
+    }
+
+    private fun cancelActiveRequest() {
+        requestGeneration++
+        activeChatCall?.cancel()
+        activeChatCall = null
+        if (state.isSending) state = state.copy(isSending = false)
+    }
+
+    private fun isCurrentRequest(generation: Long, conversationId: String): Boolean {
+        return generation == requestGeneration && currentConversationId == conversationId
     }
 
     fun send(text: String, model: String) {
         val prompt = text.trim()
         if (prompt.isEmpty() || state.isSending) return
+
+        val conversationId = currentConversationId ?: UUID.randomUUID().toString()
+        currentConversationId = conversationId
         activeModel = model
+        val generation = ++requestGeneration
         val history = state.messages + ChatMessage("user", prompt)
         state = state.copy(messages = history + ChatMessage("assistant", ""), isSending = true, error = null)
         persistCurrent()
-        val apiHistory = history.map { ApiMessage(it.role, it.content) }
 
-        api.stream(
+        val apiHistory = history.map { ApiMessage(it.role, it.content) }
+        activeChatCall = api.stream(
             model = model,
             messages = apiHistory,
             onDelta = { chunk ->
-                val current = state.messages.toMutableList()
-                val last = current.lastOrNull()
-                if (last?.role == "assistant") {
-                    current[current.lastIndex] = last.copy(content = last.content + chunk)
-                    state = state.copy(messages = current)
+                if (isCurrentRequest(generation, conversationId)) {
+                    val current = state.messages.toMutableList()
+                    val last = current.lastOrNull()
+                    if (last?.role == "assistant") {
+                        current[current.lastIndex] = last.copy(content = last.content + chunk)
+                        state = state.copy(messages = current)
+                    }
                 }
             },
             onError = { message ->
-                val current = state.messages.toMutableList()
-                if (current.lastOrNull()?.let { it.role == "assistant" && it.content.isBlank() } == true) current.removeAt(current.lastIndex)
-                state = state.copy(messages = current, isSending = false, error = message)
-                persistCurrent()
+                if (isCurrentRequest(generation, conversationId)) {
+                    activeChatCall = null
+                    val current = state.messages.toMutableList()
+                    if (current.lastOrNull()?.let { it.role == "assistant" && it.content.isBlank() } == true) {
+                        current.removeAt(current.lastIndex)
+                    }
+                    state = state.copy(messages = current, isSending = false, error = message)
+                    persistCurrent()
+                }
             },
             onComplete = {
-                val current = state.messages.toMutableList()
-                if (current.lastOrNull()?.let { it.role == "assistant" && it.content.isBlank() } == true) current.removeAt(current.lastIndex)
-                state = state.copy(messages = current, isSending = false)
-                persistCurrent()
+                if (isCurrentRequest(generation, conversationId)) {
+                    activeChatCall = null
+                    val current = state.messages.toMutableList()
+                    if (current.lastOrNull()?.let { it.role == "assistant" && it.content.isBlank() } == true) {
+                        current.removeAt(current.lastIndex)
+                    }
+                    state = state.copy(messages = current, isSending = false)
+                    persistCurrent()
+                }
             }
         )
     }
 
     fun openConversation(id: String) {
         val record = conversations.firstOrNull { it.id == id } ?: return
+        persistCurrent()
+        cancelActiveRequest()
         currentConversationId = record.id
         activeModel = record.model
         state = ChatUiState(messages = record.messages)
@@ -162,6 +256,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun newChat() {
         persistCurrent()
+        cancelActiveRequest()
         currentConversationId = null
         activeModel = "W Synax"
         state = ChatUiState()
@@ -169,15 +264,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteConversation(id: String) {
         if (currentConversationId == id) {
+            cancelActiveRequest()
             currentConversationId = null
             activeModel = "W Synax"
             state = ChatUiState()
         }
         viewModelScope.launch(Dispatchers.IO) {
-            dao.deleteConversationById(id)
-            refreshConversations()
+            runCatching {
+                persistenceMutex.withLock {
+                    dao.deleteConversationById(id)
+                    loadConversationRecords()
+                }
+            }.onSuccess { saved ->
+                withContext(Dispatchers.Main.immediate) { conversations = saved }
+            }.onFailure { exception ->
+                withContext(Dispatchers.Main.immediate) {
+                    state = state.copy(error = "Could not delete conversation: ${exception.message ?: "database error"}")
+                }
+            }
         }
     }
 
-    fun dismissError() { state = state.copy(error = null) }
+    fun dismissError() {
+        state = state.copy(error = null)
+    }
+
+    override fun onCleared() {
+        cancelActiveRequest()
+        activeModelCall?.cancel()
+        database.close()
+        super.onCleared()
+    }
 }

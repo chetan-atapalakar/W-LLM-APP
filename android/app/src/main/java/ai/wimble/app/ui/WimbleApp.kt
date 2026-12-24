@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,6 +52,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
     var showSettings by remember { mutableStateOf(false) }
     var showNavigation by remember { mutableStateOf(false) }
     var showAttachmentNote by remember { mutableStateOf(false) }
+    var urlDraftError by remember { mutableStateOf<String?>(null) }
     var boldMode by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val prefs = remember { context.getSharedPreferences("wimble_preferences", Context.MODE_PRIVATE) }
@@ -257,13 +259,21 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                     OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true, placeholder = { Text("https://your-api.example.com/") })
                     Spacer(Modifier.height(7.dp))
                     Text("Provider keys stay on the backend. This setting only changes the gateway address.", color = muted, fontSize = 11.sp)
+                    if (urlDraftError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(urlDraftError.orEmpty(), color = Color(0xFF9A3F32), fontSize = 11.sp)
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.setBaseUrl(url)
-                    prefs.edit().putString("api_base_url", viewModel.baseUrl).apply()
-                    showSettings = false
+                    if (viewModel.setBaseUrl(url)) {
+                        prefs.edit().putString("api_base_url", viewModel.baseUrl).apply()
+                        showSettings = false
+                        urlDraftError = null
+                    } else {
+                        urlDraftError = viewModel.baseUrlError
+                    }
                 }) { Text("Save", color = ink) }
             },
             dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Cancel", color = muted) } }

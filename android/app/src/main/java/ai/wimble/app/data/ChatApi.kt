@@ -2,99 +2,199 @@ package ai.wimble.app.data
 
 import android.os.Handler
 import android.os.Looper
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class ApiMessage(val role: String, val content: String)
 
 class ChatApi(baseUrl: String) {
-    private val baseUrl = baseUrl.trim().let { if (it.endsWith('/')) it else "$it/" }
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
-    private val main = Handler(Looper.getMainLooper())
+    private val normalizedBaseUrl = normalizeBaseUrl(baseUrl)
+    private val client = sharedClient
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun fetchModels(onResult: (Map<String, Boolean>) -> Unit, onError: (String) -> Unit) {
-        val request = Request.Builder().url(baseUrl + "v1/models").get().build()
-        Thread {
-            try {
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        main.post { onError("Model registry returned HTTP " + response.code + ".") }
-                        return@use
-                    }
-                    val body = response.body?.string().orEmpty()
-                    val data = JSONObject(body).optJSONArray("data") ?: JSONArray()
-                    val availability = mutableMapOf<String, Boolean>()
-                    for (index in 0 until data.length()) {
-                        val item = data.optJSONObject(index) ?: continue
-                        val label = item.optString("label")
-                        if (label.isNotBlank()) availability[label] = item.optBoolean("available")
-                    }
-                    main.post { onResult(availability) }
-                }
-            } catch (exception: Exception) {
-                main.post { onError(exception.message ?: "Could not reach the Wimble gateway.") }
-            }
-        }.start()
-    }
-
-    fun stream(model: String, messages: List<ApiMessage>, onDelta: (String) -> Unit, onError: (String) -> Unit, onComplete: () -> Unit) {
-        val messageArray = JSONArray()
-        messages.forEach { messageArray.put(JSONObject().put("role", message.role).put("content", message.content)) }
-        val payload = JSONObject().put("model", model).put("messages", messageArray).toString()
+    fun fetchModels(
+        onResult: (Map<String, Boolean>) -> Unit,
+        onError: (String) -> Unit
+    ): Call {
         val request = Request.Builder()
-            .url(baseUrl + "v1/chat/completions")
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .url(normalizedBaseUrl.newBuilder().addPathSegments("v1/models").build())
+            .get()
             .build()
 
-        Thread {
-            try {
-                client.newCall(request).execute().use { response ->
+        val call = client.newCall(request)
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, exception: IOException) {
+                if (!call.isCanceled()) {
+                    postError(onError, exception.message ?: "Could not reach the Wimble gateway.")
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
                     if (!response.isSuccessful) {
-                        val body = response.body?.string().orEmpty()
-                        val detail = runCatching { JSONObject(body).optString("detail") }.getOrNull().orEmpty()
-                        val message = detail.ifBlank { "Wimble gateway returned HTTP " + response.code + "." }
-                        main.post { onError(message) }
-                        return@use
+                        postError(onError, "Model registry returned HTTP ${response.code}.")
+                        return
                     }
-                    val source = response.body?.source()
-                    if (source == null) {
-                        main.post { onError("The gateway returned an empty response.") }
-                        return@use
-                    }
-                    var completed = false
-                    while (!source.exhausted()) {
-                        val line = source.readUtf8Line() ?: continue
-                        if (!line.startsWith("data:")) continue
-                        val data = line.removePrefix("data:").trim()
-                        if (data == "[DONE]") {
-                            completed = true
-                            main.post { onComplete() }
-                            break
-                        }
-                        val event = runCatching { JSONObject(data) }.getOrNull() ?: continue
-                        when (event.optString("type")) {
-                            "delta" -> event.optString("text").takeIf { it.isNotEmpty() }?.let { chunk -> main.post { onDelta(chunk) } }
-                            "error" -> {
-                                val message = event.optString("message", "The model provider returned an error.")
-                                main.post { onError(message) }
-                                completed = true
-                                break
+
+                    try {
+                        val body = response.body?.string()
+                            ?: throw IOException("The model registry returned an empty response.")
+                        val items = JSONObject(body).optJSONArray("data") ?: JSONArray()
+                        val availability = buildMap {
+                            for (index in 0 until items.length()) {
+                                val item = items.optJSONObject(index) ?: continue
+                                val label = item.optString("label").trim()
+                                if (label.isNotEmpty()) {
+                                    put(label, item.optBoolean("available", false))
+                                }
                             }
                         }
+                        mainHandler.post { onResult(availability) }
+                    } catch (exception: Exception) {
+                        postError(onError, exception.message ?: "The model registry response was invalid.")
                     }
-                    if (!completed) main.post { onComplete() }
                 }
-            } catch (exception: Exception) {
-                main.post { onError(exception.message ?: "Network connection failed.") }
             }
-        }.start()
+        })
+        return call
+    }
+
+    fun stream(
+        model: String,
+        messages: List<ApiMessage>,
+        onDelta: (String) -> Unit,
+        onError: (String) -> Unit,
+        onComplete: () -> Unit
+    ): Call {
+        require(messages.isNotEmpty()) { "At least one chat message is required." }
+
+        val messageArray = JSONArray()
+        messages.forEach { item ->
+            messageArray.put(
+                JSONObject()
+                    .put("role", item.role)
+                    .put("content", item.content)
+            )
+        }
+
+        val payload = JSONObject()
+            .put("model", model)
+            .put("messages", messageArray)
+            .put("stream", true)
+            .toString()
+
+        val request = Request.Builder()
+            .url(normalizedBaseUrl.newBuilder().addPathSegments("v1/chat/completions").build())
+            .header("Accept", "text/event-stream")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        val call = client.newCall(request)
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, exception: IOException) {
+                if (!call.isCanceled()) {
+                    postError(onError, exception.message ?: "Network connection failed.")
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    if (!response.isSuccessful) {
+                        val body = response.body?.string().orEmpty()
+                        val detail = runCatching {
+                            JSONObject(body).optString("detail")
+                        }.getOrNull().orEmpty()
+                        postError(
+                            onError,
+                            detail.ifBlank { "Wimble gateway returned HTTP ${response.code}." }
+                        )
+                        return
+                    }
+
+                    val source = response.body?.source()
+                    if (source == null) {
+                        postError(onError, "The gateway returned an empty response.")
+                        return
+                    }
+
+                    try {
+                        var failed = false
+                        while (!call.isCanceled() && !source.exhausted()) {
+                            val line = source.readUtf8Line() ?: continue
+                            if (line.isBlank() || line.startsWith(":") || !line.startsWith("data:")) {
+                                continue
+                            }
+
+                            val data = line.removePrefix("data:").trim()
+                            if (data == "[DONE]") break
+
+                            val event = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                            when (event.optString("type")) {
+                                "delta" -> {
+                                    val chunk = event.optString("text")
+                                    if (chunk.isNotEmpty()) {
+                                        mainHandler.post { onDelta(chunk) }
+                                    }
+                                }
+                                "error" -> {
+                                    failed = true
+                                    val errorMessage = event.optString(
+                                        "message",
+                                        "The model provider returned an error."
+                                    )
+                                    postError(onError, errorMessage)
+                                    break
+                                }
+                            }
+                        }
+
+                        if (!failed && !call.isCanceled()) {
+                            mainHandler.post { onComplete() }
+                        }
+                    } catch (exception: Exception) {
+                        if (!call.isCanceled()) {
+                            postError(onError, exception.message ?: "The response stream was interrupted.")
+                        }
+                    }
+                }
+            }
+        })
+        return call
+    }
+
+    private fun postError(callback: (String) -> Unit, message: String) {
+        mainHandler.post { callback(message) }
+    }
+
+    private companion object {
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        val sharedClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .callTimeout(3, TimeUnit.MINUTES)
+            .retryOnConnectionFailure(true)
+            .build()
+
+        fun normalizeBaseUrl(value: String): okhttp3.HttpUrl {
+            val raw = value.trim()
+            val withSlash = if (raw.endsWith("/")) raw else "$raw/"
+            val url = withSlash.toHttpUrlOrNull()
+                ?: throw IllegalArgumentException("Enter a valid backend URL.")
+            require(url.scheme == "https" || url.host == "10.0.2.2" || url.host == "localhost" || url.host.startsWith("192.168.") || url.host.startsWith("10.")) {
+                "Use HTTPS for a remote backend. HTTP is allowed only for local development."
+            }
+            return url
+        }
     }
 }
