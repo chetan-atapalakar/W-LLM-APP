@@ -32,7 +32,8 @@ class SecureTokenStore(context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_LENGTH_BITS, iv))
             String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8).takeIf { it.isNotBlank() }
         } catch (_: Exception) {
-            // A reset, restore or invalidated Keystore key must not crash app startup.
+            // A restore or device-security reset may invalidate the Keystore entry.
+            // Remove both the ciphertext and stale key so the next save can create a fresh key.
             clear()
             null
         }
@@ -57,6 +58,10 @@ class SecureTokenStore(context: Context) {
 
     fun clear() {
         preferences.edit().remove(KEY_IV).remove(KEY_CIPHERTEXT).apply()
+        runCatching {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                .deleteEntry(KEY_ALIAS)
+        }
     }
 
     private fun getOrCreateKey(): SecretKey {
