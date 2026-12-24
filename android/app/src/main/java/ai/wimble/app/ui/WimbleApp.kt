@@ -223,7 +223,15 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                         }
                     }
                 }
-                "Library" -> LibraryDestination(\n                    conversations = savedConversations,\n                    onOpen = { conversation ->\n                        viewModel.openConversation(conversation.id)\n                        selectedModel = conversation.model\n                        selectedTab = "Chat"\n                    },\n                    onDelete = { id -> viewModel.deleteConversation(id) }\n                )
+                "Library" -> LibraryDestination(
+                    conversations = savedConversations,
+                    onOpen = { conversation ->
+                        viewModel.openConversation(conversation.id)
+                        selectedModel = conversation.model
+                        selectedTab = "Chat"
+                    },
+                    onDelete = { id -> viewModel.deleteConversation(id) }
+                )
                 "Code" -> EmptyDestination("W Code", "The coding workspace will appear here when its execution flow is connected.")
                 else -> EmptyDestination("Workspace", "Your connected tools and workspaces will be organised here.")
             }
@@ -276,6 +284,55 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
             text = { Text("Voice input and file processing are not active in this build. They will be added with their real permission, upload and processing flows.", color = muted) },
             confirmButton = { TextButton(onClick = { showAttachmentNote = false }) { Text("Understood", color = ink) } }
         )
+    }
+}
+
+@Composable
+private fun ColumnScope.LibraryDestination(
+    conversations: List<SavedConversation>,
+    onOpen: (SavedConversation) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    Column(Modifier.weight(1f).fillMaxWidth().padding(top = 22.dp)) {
+        Text("Library", color = ink, fontSize = 25.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(6.dp))
+        Text("Your saved conversations, on this device.", color = muted, fontSize = 13.sp)
+        Spacer(Modifier.height(20.dp))
+        if (conversations.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Nothing saved yet", color = ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Start a chat and it will appear here.", color = muted, fontSize = 13.sp)
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                itemsIndexed(conversations, key = { _, item -> item.id }) { _, conversation ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .border(1.dp, Color(0xFFE5E6E0), RoundedCornerShape(16.dp))
+                            .clickable { onOpen(conversation) }
+                            .padding(start = 15.dp, top = 13.dp, bottom = 13.dp, end = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(conversation.title, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                            Spacer(Modifier.height(5.dp))
+                            Text(conversation.model + "  ·  " + conversation.messages.size + " messages", color = muted, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { onDelete(conversation.id) }) {
+                            Text("Delete", color = muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
