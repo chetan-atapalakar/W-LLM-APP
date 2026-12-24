@@ -34,7 +34,8 @@ data class SavedConversation(
     val model: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val messages: List<ChatMessage>
+    val messages: List<ChatMessage>,
+    val pinned: Boolean
 )
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
@@ -161,7 +162,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         val now = System.currentTimeMillis()
         val id = currentConversationId ?: UUID.randomUUID().toString().also { currentConversationId = it }
-        val title = snapshot.firstOrNull { it.role == "user" }?.content
+        val generatedTitle = snapshot.firstOrNull { it.role == "user" }?.content
             ?.replace("\n", " ")?.trim()?.take(52)?.ifBlank { "New conversation" }
             ?: "New conversation"
         val model = activeModel
@@ -182,10 +183,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         dao.upsertConversation(
                             ConversationEntity(
                                 id = id,
-                                title = title,
+                                title = if (existing?.titleEdited == true) existing.title else generatedTitle,
                                 model = model,
                                 createdAt = existing?.createdAt ?: now,
-                                updatedAt = now
+                                updatedAt = now,
+                                pinned = existing?.pinned ?: false,
+                                titleEdited = existing?.titleEdited ?: false
                             )
                         )
                         dao.deleteMessages(id)
@@ -290,6 +293,45 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         currentConversationId = null
         activeModel = "W Synax"
         state = ChatUiState()
+    }
+
+    fun renameConversation(id: String, newTitle: String) {
+        val normalized = newTitle.trim().replace("\\s+".toRegex(), " ")
+        if (normalized.isBlank() || normalized.length > 80) {
+            state = state.copy(error = "A conversation title must contain 1–80 characters.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                persistenceMutex.withLock {
+                    dao.renameConversation(id, normalized)
+                    loadConversationRecords()
+                }
+            }.onSuccess { saved ->
+                withContext(Dispatchers.Main.immediate) { conversations = saved }
+            }.onFailure { exception ->
+                withContext(Dispatchers.Main.immediate) {
+                    state = state.copy(error = "Could not rename conversation: ${exception.message ?: "database error"}")
+                }
+            }
+        }
+    }
+
+    fun setConversationPinned(id: String, pinned: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                persistenceMutex.withLock {
+                    dao.setPinned(id, pinned)
+                    loadConversationRecords()
+                }
+            }.onSuccess { saved ->
+                withContext(Dispatchers.Main.immediate) { conversations = saved }
+            }.onFailure { exception ->
+                withContext(Dispatchers.Main.immediate) {
+                    state = state.copy(error = "Could not update pinned conversation: ${exception.message ?: "database error"}")
+                }
+            }
+        }
     }
 
     fun deleteConversation(id: String) {

@@ -1,6 +1,7 @@
 package ai.wimble.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -8,6 +9,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.Migration
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Relation
@@ -15,6 +17,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Query
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "conversations")
 data class ConversationEntity(
@@ -22,7 +25,9 @@ data class ConversationEntity(
     val title: String,
     val model: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val titleEdited: Boolean = false
 )
 
 @Entity(
@@ -33,7 +38,7 @@ data class ConversationEntity(
         childColumns = ["conversationId"],
         onDelete = ForeignKey.CASCADE
     )],
-    indices = [Index("conversationId")]
+    indices = [Index("conversationId"), Index(value = ["conversationId", "position"], unique = true)]
 )
 data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -52,7 +57,7 @@ data class ConversationWithMessages(
 @Dao
 interface ConversationDao {
     @Transaction
-    @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC")
     suspend fun getAll(): List<ConversationWithMessages>
 
     @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
@@ -60,6 +65,12 @@ interface ConversationDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertConversation(conversation: ConversationEntity)
+
+    @Query("UPDATE conversations SET title = :title, titleEdited = 1 WHERE id = :id")
+    suspend fun renameConversation(id: String, title: String)
+
+    @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
 
     @Query("DELETE FROM messages WHERE conversationId = :conversationId")
     suspend fun deleteMessages(conversationId: String)
@@ -73,13 +84,28 @@ interface ConversationDao {
 
 @Database(
     entities = [ConversationEntity::class, MessageEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class WimbleDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+                )
+                database.execSQL(
+                    "ALTER TABLE conversations ADD COLUMN titleEdited INTEGER NOT NULL DEFAULT 0"
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_messages_conversationId_position " +
+                        "ON messages(conversationId, position)"
+                )
+            }
+        }
+
         @Volatile private var INSTANCE: WimbleDatabase? = null
 
         fun get(context: Context): WimbleDatabase {
@@ -88,7 +114,10 @@ abstract class WimbleDatabase : RoomDatabase() {
                     context.applicationContext,
                     WimbleDatabase::class.java,
                     "wimble-local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

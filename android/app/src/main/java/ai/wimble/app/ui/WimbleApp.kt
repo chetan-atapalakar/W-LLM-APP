@@ -1,6 +1,7 @@
 package ai.wimble.app.ui
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -233,7 +234,10 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                         selectedModel = conversation.model
                         selectedTab = "Chat"
                     },
-                    onDelete = { id -> viewModel.deleteConversation(id) }
+                    onDelete = { id -> viewModel.deleteConversation(id) },
+                    onRename = { id, title -> viewModel.renameConversation(id, title) },
+                    onPin = { id, pinned -> viewModel.setConversationPinned(id, pinned) },
+                    onExport = { conversation -> shareConversation(context, conversation) }
                 )
                 "Code" -> EmptyDestination("W Code", "The coding workspace will appear here when its execution flow is connected.")
                 else -> EmptyDestination("Workspace", "Your connected tools and workspaces will be organised here.")
@@ -314,13 +318,39 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
 private fun ColumnScope.LibraryDestination(
     conversations: List<SavedConversation>,
     onOpen: (SavedConversation) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onPin: (String, Boolean) -> Unit,
+    onExport: (SavedConversation) -> Unit
 ) {
+    var query by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<SavedConversation?>(null) }
+    var renameValue by remember { mutableStateOf("") }
+    var menuTarget by remember { mutableStateOf<String?>(null) }
+    val filtered = remember(conversations, query) {
+        val needle = query.trim()
+        if (needle.isEmpty()) conversations
+        else conversations.filter { conversation ->
+            conversation.title.contains(needle, ignoreCase = true) ||
+                conversation.model.contains(needle, ignoreCase = true) ||
+                conversation.messages.any { it.content.contains(needle, ignoreCase = true) }
+        }
+    }
+
     Column(Modifier.weight(1f).fillMaxWidth().padding(top = 22.dp)) {
         Text("Library", color = ink, fontSize = 25.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
-        Text("Your saved conversations, on this device.", color = muted, fontSize = 13.sp)
-        Spacer(Modifier.height(20.dp))
+        Text("Saved on this device. Pinned items stay at the top.", color = muted, fontSize = 13.sp)
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Search conversations") },
+            shape = RoundedCornerShape(14.dp)
+        )
+        Spacer(Modifier.height(14.dp))
         if (conversations.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -329,34 +359,138 @@ private fun ColumnScope.LibraryDestination(
                     Text("Start a chat and it will appear here.", color = muted, fontSize = 13.sp)
                 }
             }
+        } else if (filtered.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("No conversations match your search.", color = muted, fontSize = 13.sp)
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
-                itemsIndexed(conversations, key = { _, item -> item.id }) { _, conversation ->
+                itemsIndexed(filtered, key = { _, item -> item.id }) { _, conversation ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(Color.White)
                             .border(1.dp, Color(0xFFE5E6E0), RoundedCornerShape(16.dp))
                             .clickable { onOpen(conversation) }
-                            .padding(start = 15.dp, top = 13.dp, bottom = 13.dp, end = 5.dp),
+                            .padding(start = 15.dp, top = 12.dp, bottom = 12.dp, end = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(conversation.title, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    conversation.title,
+                                    color = ink,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (conversation.pinned) {
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("PINNED", color = muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+                                }
+                            }
                             Spacer(Modifier.height(5.dp))
-                            Text(conversation.model + "  ·  " + conversation.messages.size + " messages", color = muted, fontSize = 11.sp)
+                            Text(
+                                conversation.model + "  ·  " + conversation.messages.size + " messages",
+                                color = muted,
+                                fontSize = 11.sp
+                            )
                         }
-                        TextButton(onClick = { onDelete(conversation.id) }) {
-                            Text("Delete", color = muted, fontSize = 11.sp)
+                        Box {
+                            TextButton(onClick = { menuTarget = conversation.id }) {
+                                Text("Options", color = muted, fontSize = 11.sp)
+                            }
+                            DropdownMenu(
+                                expanded = menuTarget == conversation.id,
+                                onDismissRequest = { menuTarget = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (conversation.pinned) "Unpin" else "Pin to top") },
+                                    onClick = {
+                                        menuTarget = null
+                                        onPin(conversation.id, !conversation.pinned)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Rename") },
+                                    onClick = {
+                                        menuTarget = null
+                                        renameTarget = conversation
+                                        renameValue = conversation.title
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export as text") },
+                                    onClick = {
+                                        menuTarget = null
+                                        onExport(conversation)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete", color = Color(0xFF9A3F32)) },
+                                    onClick = {
+                                        menuTarget = null
+                                        onDelete(conversation.id)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    val target = renameTarget
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename conversation") },
+            text = {
+                OutlinedTextField(
+                    value = renameValue,
+                    onValueChange = { renameValue = it.take(80) },
+                    singleLine = true,
+                    label = { Text("Conversation title") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameValue.trim().isNotEmpty(),
+                    onClick = {
+                        onRename(target.id, renameValue)
+                        renameTarget = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+private fun shareConversation(context: Context, conversation: SavedConversation) {
+    val transcript = buildString {
+        appendLine(conversation.title)
+        appendLine("Model: ${conversation.model}")
+        appendLine()
+        conversation.messages.forEach { message ->
+            appendLine(if (message.role == "user") "You" else "Wimble")
+            appendLine(message.content)
+            appendLine()
+        }
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, conversation.title)
+        putExtra(Intent.EXTRA_TEXT, transcript)
+    }
+    context.startActivity(Intent.createChooser(intent, "Export conversation"))
 }
 
 @Composable
