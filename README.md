@@ -58,6 +58,6 @@ The app's top-right menu contains API connection settings. For the Android emula
 
 ## Current scope
 
-Implemented: chat-first screen, Wimble model selector, message history during the app session, streamed chat client, editable gateway URL, and bottom navigation.
+Implemented: chat-first screen, Wimble model selector, streamed chat client, editable gateway URL, bottom navigation, and a local Room database for saved conversations and their messages. The Library is currently device-local, not cloud-synced.
 
-Not yet implemented: persistent accounts/history, file upload and parsing, voice capture, web search, deep research, calendar, document/image tools, and executable W Code. These should be added as real integrations, not visual-only promises.
+Not yet implemented: cloud-synced accounts/history, file upload and parsing, voice capture, web search, deep research, calendar, document/image tools, and executable W Code. These should be added as real integrations, not visual-only promises.

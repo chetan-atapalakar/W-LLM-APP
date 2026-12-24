@@ -5,8 +5,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import ai.wimble.app.data.ApiMessage
 import ai.wimble.app.data.ChatApi
+import ai.wimble.app.data.ConversationEntity
+import ai.wimble.app.data.MessageEntity
+import ai.wimble.app.data.WimbleDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 data class ChatMessage(val role: String, val content: String)
@@ -25,84 +33,13 @@ data class SavedConversation(
     val messages: List<ChatMessage>
 )
 
-class ConversationStore(application: Application) {
-    private val preferences = application.getSharedPreferences("wimble_library", Application.MODE_PRIVATE)
-
-    fun all(): List<SavedConversation> {
-        val raw = preferences.getString("conversations", null) ?: return emptyList()
-        return runCatching {
-            val array = org.json.JSONArray(raw)
-            buildList {
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    val messagesArray = item.optJSONArray("messages") ?: org.json.JSONArray()
-                    val messages = buildList {
-                        for (messageIndex in 0 until messagesArray.length()) {
-                            val message = messagesArray.optJSONObject(messageIndex) ?: continue
-                            add(ChatMessage(message.optString("role"), message.optString("content")))
-                        }
-                    }
-                    add(SavedConversation(
-                        id = item.optString("id"),
-                        title = item.optString("title", "New conversation"),
-                        model = item.optString("model", "W Synax"),
-                        createdAt = item.optLong("createdAt"),
-                        updatedAt = item.optLong("updatedAt"),
-                        messages = messages
-                    ))
-                }
-            }.filter { it.id.isNotBlank() }.sortedByDescending { it.updatedAt }
-        }.getOrDefault(emptyList())
-    }
-
-    fun find(id: String): SavedConversation? = all().firstOrNull { it.id == id }
-
-    fun save(conversation: SavedConversation) {
-        val records = (all().filterNot { it.id == conversation.id } + conversation)
-            .sortedByDescending { it.updatedAt }
-            .take(100)
-        val array = org.json.JSONArray()
-        records.forEach { record ->
-            val messages = org.json.JSONArray()
-            record.messages.forEach { message ->
-                messages.put(org.json.JSONObject().put("role", message.role).put("content", message.content))
-            }
-            array.put(org.json.JSONObject()
-                .put("id", record.id)
-                .put("title", record.title)
-                .put("model", record.model)
-                .put("createdAt", record.createdAt)
-                .put("updatedAt", record.updatedAt)
-                .put("messages", messages))
-        }
-        preferences.edit().putString("conversations", array.toString()).apply()
-    }
-
-    fun delete(id: String) {
-        val array = org.json.JSONArray()
-        all().filterNot { it.id == id }.forEach { record ->
-            val messages = org.json.JSONArray()
-            record.messages.forEach { message ->
-                messages.put(org.json.JSONObject().put("role", message.role).put("content", message.content))
-            }
-            array.put(org.json.JSONObject()
-                .put("id", record.id)
-                .put("title", record.title)
-                .put("model", record.model)
-                .put("createdAt", record.createdAt)
-                .put("updatedAt", record.updatedAt)
-                .put("messages", messages))
-        }
-        preferences.edit().putString("conversations", array.toString()).apply()
-    }
-}
-
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
-    private val store = ConversationStore(application)
+    private val database = WimbleDatabase.get(application)
+    private val dao = database.conversationDao()
 
     var state by mutableStateOf(ChatUiState())
         private set
-    var conversations by mutableStateOf(store.all())
+    var conversations by mutableStateOf<List<SavedConversation>>(emptyList())
         private set
     var currentConversationId by mutableStateOf<String?>(null)
         private set
@@ -116,6 +53,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     private var api = ChatApi(baseUrl)
+
+    init { refreshConversations() }
+
+    fun refreshConversations() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = dao.getAll().map { item ->
+                val record = item.conversation
+                SavedConversation(
+                    id = record.id,
+                    title = record.title,
+                    model = record.model,
+                    createdAt = record.createdAt,
+                    updatedAt = record.updatedAt,
+                    messages = item.messages.sortedBy { it.position }.map { ChatMessage(it.role, it.content) }
+                )
+            }
+            withContext(Dispatchers.Main) { conversations = saved }
+        }
+    }
 
     fun refreshModels() {
         api.fetchModels(
@@ -132,21 +88,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun persistCurrent() {
-        if (state.messages.none { it.role == "user" }) return
+        val snapshot = state.messages.filterNot { it.role == "assistant" && it.content.isBlank() }
+        if (snapshot.none { it.role == "user" }) return
+
         val now = System.currentTimeMillis()
         val id = currentConversationId ?: UUID.randomUUID().toString().also { currentConversationId = it }
-        val firstPrompt = state.messages.firstOrNull { it.role == "user" }?.content.orEmpty()
-        val title = firstPrompt.replace("\n", " ").trim().take(52).ifBlank { "New conversation" }
-        val previous = store.find(id)
-        store.save(SavedConversation(
-            id = id,
-            title = title,
-            model = activeModel,
-            createdAt = previous?.createdAt ?: now,
-            updatedAt = now,
-            messages = state.messages.filterNot { it.role == "assistant" && it.content.isBlank() }
-        ))
-        conversations = store.all()
+        val title = snapshot.firstOrNull { it.role == "user" }?.content
+            ?.replace("\n", " ")?.trim()?.take(52)?.ifBlank { "New conversation" }
+            ?: "New conversation"
+        val model = activeModel
+        val messageRows = snapshot.mapIndexed { index, message ->
+            MessageEntity(conversationId = id, role = message.role, content = message.content, position = index)
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            database.withTransaction {
+                val existing = dao.getConversation(id)
+                dao.upsertConversation(ConversationEntity(
+                    id = id,
+                    title = title,
+                    model = model,
+                    createdAt = existing?.createdAt ?: now,
+                    updatedAt = now
+                ))
+                dao.deleteMessages(id)
+                if (messageRows.isNotEmpty()) dao.insertMessages(messageRows)
+            }
+            refreshConversations()
+        }
     }
 
     fun send(text: String, model: String) {
@@ -185,7 +154,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openConversation(id: String) {
-        val record = store.find(id) ?: return
+        val record = conversations.firstOrNull { it.id == id } ?: return
         currentConversationId = record.id
         activeModel = record.model
         state = ChatUiState(messages = record.messages)
@@ -199,9 +168,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteConversation(id: String) {
-        store.delete(id)
-        conversations = store.all()
-        if (currentConversationId == id) newChat()
+        if (currentConversationId == id) {
+            currentConversationId = null
+            activeModel = "W Synax"
+            state = ChatUiState()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteConversationById(id)
+            refreshConversations()
+        }
     }
 
     fun dismissError() { state = state.copy(error = null) }
