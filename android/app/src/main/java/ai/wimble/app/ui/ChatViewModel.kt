@@ -307,10 +307,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (isCurrentRequest(generation, conversationId)) {
                     activeChatCall = null
                     val current = state.messages.toMutableList()
-                    if (current.lastOrNull()?.let { it.role == "assistant" && it.content.isBlank() } == true) {
+                    val finalAssistant = current.lastOrNull()
+                    val hasResponseContent = finalAssistant?.role == "assistant" &&
+                        finalAssistant.content.isNotBlank()
+                    if (finalAssistant?.role == "assistant" && finalAssistant.content.isBlank()) {
                         current.removeAt(current.lastIndex)
                     }
-                    state = state.copy(messages = current, isSending = false)
+                    state = state.copy(
+                        messages = current,
+                        isSending = false,
+                        error = if (hasResponseContent) null else "The model returned an empty response."
+                    )
                     persistCurrent()
                 }
             }

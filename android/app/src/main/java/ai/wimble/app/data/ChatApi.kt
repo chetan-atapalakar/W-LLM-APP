@@ -123,12 +123,16 @@ class ChatApi(baseUrl: String, gatewayToken: String = "") {
 
                     try {
                         var failed = false
+                        var completionMarkerReceived = false
                         while (!call.isCanceled() && !source.exhausted()) {
                             val line = source.readUtf8Line() ?: continue
                             if (line.isBlank() || line.startsWith(":") || !line.startsWith("data:")) continue
 
                             val data = line.removePrefix("data:").trim()
-                            if (data == "[DONE]") break
+                            if (data == "[DONE]") {
+                                completionMarkerReceived = true
+                                break
+                            }
 
                             val event = runCatching { JSONObject(data) }.getOrNull() ?: continue
                             when (event.optString("type")) {
@@ -147,7 +151,13 @@ class ChatApi(baseUrl: String, gatewayToken: String = "") {
                             }
                         }
 
-                        if (!failed && !call.isCanceled()) mainHandler.post { onComplete() }
+                        if (!failed && !call.isCanceled()) {
+                            if (completionMarkerReceived) {
+                                mainHandler.post { onComplete() }
+                            } else {
+                                postError(onError, "The response stream ended before completion.")
+                            }
+                        }
                     } catch (exception: Exception) {
                         if (!call.isCanceled()) {
                             postError(onError, exception.message ?: "The response stream was interrupted.")
