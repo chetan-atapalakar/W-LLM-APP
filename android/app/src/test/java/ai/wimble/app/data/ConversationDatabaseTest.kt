@@ -141,5 +141,6 @@ class ConversationDatabaseTest {
         assertEquals("Do not lose this", saved.messages.single().content)
 
         context.deleteDatabase(databaseName)
+        Unit
     }
 }
