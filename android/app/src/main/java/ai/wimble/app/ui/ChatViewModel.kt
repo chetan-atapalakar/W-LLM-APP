@@ -57,7 +57,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var currentConversationId by mutableStateOf<String?>(null)
         private set
-    var activeModel by mutableStateOf("W Synax")
+    var activeModel by mutableStateOf("W Velocx")
         private set
     var baseUrl by mutableStateOf("http://10.0.2.2:8000/")
         private set
@@ -342,7 +342,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         persistCurrent()
         cancelActiveRequest()
         currentConversationId = null
-        activeModel = "W Synax"
+        activeModel = "W Velocx"
         state = ChatUiState()
     }
 
