@@ -122,14 +122,14 @@ def _anthropic_messages(messages: list[dict]) -> tuple[str | None, list[dict]]:
             system_parts.append(content)
         elif role in {"user", "assistant"}:
             if conversation and conversation[-1]["role"] == role:
-                conversation[-1]["content"] += "\\n\\n" + content
+                conversation[-1]["content"] += "\n\n" + content
             else:
                 conversation.append({"role": role, "content": content})
 
     if not conversation or conversation[0]["role"] != "user":
         raise ValueError("A Claude conversation must begin with a user message.")
 
-    system = "\\n\\n".join(system_parts) if system_parts else None
+    system = "\n\n".join(system_parts) if system_parts else None
     return system, conversation
 
 async def _stream_openai_compatible(

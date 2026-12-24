@@ -378,8 +378,8 @@ def test_anthropic_adapter_merges_adjacent_roles_and_extracts_system():
 
     assert system == "Be concise."
     assert conversation == [
-        {"role": "user", "content": "First part\\n\\nSecond part"},
-        {"role": "assistant", "content": "Answer\\n\\nContinued"},
+        {"role": "user", "content": "First part\n\nSecond part"},
+        {"role": "assistant", "content": "Answer\n\nContinued"},
         {"role": "user", "content": "Follow up"},
     ]
 
