@@ -360,5 +360,5 @@ def test_model_catalogue_requires_credentials_but_not_selected_model():
         api_key="catalogue-key",
         model="",
     )
-    models = collect(list_provider_models(config, transport=httpx.MockTransport(handler)))
+    models = asyncio.run(list_provider_models(config, transport=httpx.MockTransport(handler)))
     assert models == ["model-a", "model-b"]
