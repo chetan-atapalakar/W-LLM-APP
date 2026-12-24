@@ -73,6 +73,44 @@ class ConversationDatabaseTest {
     }
 
     @Test
+    fun deletingConversationCascadesToItsMessages() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(
+            context,
+            WimbleDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        try {
+            val dao = database.conversationDao()
+            dao.upsertConversation(
+                ConversationEntity(
+                    id = "delete-me",
+                    title = "Delete me",
+                    model = "W Synax",
+                    createdAt = 1L,
+                    updatedAt = 1L
+                )
+            )
+            dao.insertMessages(
+                listOf(
+                    MessageEntity(
+                        conversationId = "delete-me",
+                        role = "user",
+                        content = "This should be deleted",
+                        position = 0
+                    )
+                )
+            )
+
+            dao.deleteConversationById("delete-me")
+
+            assertTrue(dao.getAll().isEmpty())
+            assertEquals(null, dao.getConversation("delete-me"))
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun migrationFromVersionOnePreservesConversationAndMessages() {
         val databaseName = "wimble-migration-${UUID.randomUUID()}.db"
         val databaseFile: File = context.getDatabasePath(databaseName)

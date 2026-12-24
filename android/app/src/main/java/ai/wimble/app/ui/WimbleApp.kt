@@ -75,7 +75,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                 }
                 Text("WIMBLE", color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.8.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { viewModel.newChat(); draft = ""; selectedTab = "Chat" }) {
+                    IconButton(onClick = { viewModel.newChat(); draft = ""; selectedModel = "W Synax"; boldMode = false; selectedTab = "Chat" }) {
                         Icon(Icons.Outlined.Add, contentDescription = "New chat", tint = ink)
                     }
                     Box {

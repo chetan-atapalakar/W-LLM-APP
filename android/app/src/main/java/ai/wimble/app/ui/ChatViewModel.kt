@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class ChatMessage(val role: String, val content: String)
 data class ChatUiState(
@@ -43,6 +44,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = database.conversationDao()
     private val tokenStore = SecureTokenStore(application)
     private val persistenceMutex = Mutex()
+    private val deletedConversationIds = ConcurrentHashMap.newKeySet<String>()
 
     private var activeChatCall: Call? = null
     private var activeModelCall: Call? = null
@@ -179,23 +181,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 persistenceMutex.withLock {
-                    database.withTransaction {
-                        val existing = dao.getConversation(id)
-                        dao.upsertConversation(
-                            ConversationEntity(
-                                id = id,
-                                title = if (existing?.titleEdited == true) existing.title else generatedTitle,
-                                model = model,
-                                createdAt = existing?.createdAt ?: now,
-                                updatedAt = now,
-                                pinned = existing?.pinned ?: false,
-                                titleEdited = existing?.titleEdited ?: false
+                    if (id in deletedConversationIds) {
+                        loadConversationRecords()
+                    } else {
+                        database.withTransaction {
+                            val existing = dao.getConversation(id)
+                            dao.upsertConversation(
+                                ConversationEntity(
+                                    id = id,
+                                    title = if (existing?.titleEdited == true) existing.title else generatedTitle,
+                                    model = model,
+                                    createdAt = existing?.createdAt ?: now,
+                                    updatedAt = now,
+                                    pinned = existing?.pinned ?: false,
+                                    titleEdited = existing?.titleEdited ?: false
+                                )
                             )
-                        )
-                        dao.deleteMessages(id)
-                        if (rows.isNotEmpty()) dao.insertMessages(rows)
+                            dao.deleteMessages(id)
+                            if (rows.isNotEmpty()) dao.insertMessages(rows)
+                        }
+                        loadConversationRecords()
                     }
-                    loadConversationRecords()
                 }
             }.onSuccess { saved ->
                 withContext(Dispatchers.Main.immediate) { conversations = saved }
@@ -280,6 +286,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openConversation(id: String) {
+        if (id in deletedConversationIds) return
         val record = conversations.firstOrNull { it.id == id } ?: return
         persistCurrent()
         cancelActiveRequest()
@@ -336,6 +343,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteConversation(id: String) {
+        deletedConversationIds.add(id)
         if (currentConversationId == id) {
             cancelActiveRequest()
             currentConversationId = null
@@ -351,6 +359,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { saved ->
                 withContext(Dispatchers.Main.immediate) { conversations = saved }
             }.onFailure { exception ->
+                deletedConversationIds.remove(id)
                 withContext(Dispatchers.Main.immediate) {
                     state = state.copy(error = "Could not delete conversation: ${exception.message ?: "database error"}")
                 }
