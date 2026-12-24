@@ -310,6 +310,7 @@ async def list_provider_models(
             "anthropic-version": config.api_version,
         })
         params["limit"] = 1000
+        params["lifecycle[]"] = "active"
         provider_name = "W Clarix"
     else:
         headers["Authorization"] = f"Bearer {config.api_key}"
@@ -337,13 +338,19 @@ async def list_provider_models(
     if not isinstance(raw_items, list):
         raise RuntimeError("The provider model catalogue had an unexpected format.")
 
-    model_ids: set[str] = set()
+    model_ids: list[str] = []
+    seen_model_ids: set[str] = set()
     for item in raw_items:
         if not isinstance(item, dict):
+            continue
+        if config.provider == "anthropic_messages" and item.get("lifecycle") not in {None, "active"}:
             continue
         model_id = item.get("id") or item.get("name")
         if isinstance(model_id, str) and model_id.strip():
             # Gemini REST-style names may be returned as "models/<id>".
-            model_ids.add(model_id.removeprefix("models/").strip())
+            normalized_id = model_id.removeprefix("models/").strip()
+            if normalized_id and normalized_id not in seen_model_ids:
+                model_ids.append(normalized_id)
+                seen_model_ids.add(normalized_id)
 
-    return sorted(model_ids)[:500]
+    return model_ids[:500]
