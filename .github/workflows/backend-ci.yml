@@ -1,4 +1,8 @@
 name: Wimble CI
+
+concurrency:
+  group: wimble-ci-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [main]
