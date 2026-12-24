@@ -31,4 +31,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - run: gradle -p android testDebugUnitTest assembleDebug assembleRelease
+      - name: Verify Android tests and build variants
+        run: gradle -p android testDebugUnitTest assembleDebug assembleRelease
+      - name: Print Android unit test reports on failure
+        if: failure()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          reports=(android/app/build/test-results/testDebugUnitTest/*.xml)
+          if [ ${#reports[@]} -eq 0 ]; then
+            echo "No JUnit XML report was generated."
+          else
+            for report in "${reports[@]}"; do
+              echo "===== ${report} ====="
+              cat "${report}"
+            done
+          fi
