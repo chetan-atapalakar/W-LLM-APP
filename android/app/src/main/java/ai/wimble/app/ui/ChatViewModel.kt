@@ -144,6 +144,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateConnection(url: String, token: String): Boolean {
+        return try {
+            val normalizedUrl = url.trim().let {
+                if (it.endsWith("/")) it else "$it/"
+            }
+            val normalizedToken = token.trim()
+            val candidate = ChatApi(normalizedUrl, normalizedToken)
+
+            // Validate the URL first; persist the credential before mutating live state.
+            if (normalizedToken != gatewayToken) tokenStore.write(normalizedToken)
+
+            val changed = normalizedUrl != baseUrl || normalizedToken != gatewayToken
+            if (changed) {
+                if (state.isSending) persistCurrent()
+                cancelActiveRequest()
+                activeModelCall?.cancel()
+                modelRefreshGeneration++
+            }
+
+            baseUrl = normalizedUrl
+            gatewayToken = normalizedToken
+            api = candidate
+            baseUrlError = null
+            modelAvailability = emptyMap()
+            if (changed) refreshModels()
+            true
+        } catch (exception: Exception) {
+            baseUrlError = exception.message ?: "Could not update the Wimble connection."
+            false
+        }
+    }
+
     fun updateGatewayToken(value: String): Boolean {
         val normalized = value.trim()
         return try {
