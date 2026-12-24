@@ -2,35 +2,62 @@
 
 **Win your day. In at your own pace.**
 
-Wimble is a chat-first personal AI workspace with a secure server-side model gateway.
+Wimble is a chat-first personal AI workspace. This repository contains the Android client and a server-side gateway for Wimble's model identities.
 
 ## Wimble model identities
-- **W Synax** — reasoning and general assistant
-- **W Clarix** — writing and analysis
-- **W Velocx** — fast multimodal slot
-- **W Code** — coding slot (ERGO integration)
 
-These are Wimble-facing labels. Provider names and credentials must remain server-side.
+| Wimble name | Intended role |
+|---|---|
+| **W Synax** | Reasoning and general assistant |
+| **W Clarix** | Writing, synthesis and analysis |
+| **W Velocx** | Fast model slot |
+| **W Code** | Coding model slot (ERGO integration) |
 
-## Structure
-- `android/` — Kotlin + Jetpack Compose client
-- `backend/` — FastAPI gateway with OpenAI-compatible streaming adapter
-- `.github/workflows/` — CI
+These are Wimble-facing product names. Provider/model mapping is configured on the backend. They do not imply that a provider has already been connected.
+
+## Project structure
+
+- android/ — Kotlin + Jetpack Compose Android application
+- backend/ — FastAPI gateway and streaming provider adapter
+- .github/workflows/ — automated backend tests and Android build
 
 ## Backend setup
-```bash
+
+From the repository root:
+
+~~~bash
 cd backend
 python -m venv .venv
-source .venv/bin/activate
+# Windows: .venv\\Scripts\\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-uvicorn app.main:app --reload
-```
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+~~~
 
-Set `W_*_BASE_URL`, `W_*_API_KEY`, and `W_*_MODEL` in backend `.env`. No API keys are committed or embedded in Android. A model remains unavailable until all three are configured.
+Add your API configuration to backend/.env:
 
-## Android
-Open `android/` in Android Studio with JDK 17 and Android SDK 35. The emulator gateway URL defaults to `http://10.0.2.2:8000/`. For a physical phone, use a reachable HTTPS backend URL.
+- W_SYANX_BASE_URL, W_SYANX_API_KEY, W_SYANX_MODEL
+- W_CLARIX_BASE_URL, W_CLARIX_API_KEY, W_CLARIX_MODEL
+- W_VELOCX_BASE_URL, W_VELOCX_API_KEY, W_VELOCX_MODEL
+- W_CODE_BASE_URL, W_CODE_API_KEY, W_CODE_MODEL
 
-## Integrity
-No fake model output or pretend integrations. The app must report unavailable model configuration honestly.
+The current adapter expects an OpenAI-compatible endpoint shaped as BASE_URL + /chat/completions. BASE_URL should include any required API version prefix, such as /v1. Streaming responses must contain SSE data chunks with choices[0].delta.content. APIs using another schema need a dedicated adapter. Keep real keys only in the backend environment; never commit .env or place keys in Android.
+
+An unconfigured model returns HTTP 503 instead of a fabricated answer.
+
+- GET /health — gateway health
+- GET /v1/models — Wimble model registry
+- POST /v1/chat/completions — streamed chat
+
+## Android setup
+
+Open the android/ folder in Android Studio. Use JDK 17 and Android SDK 35.
+
+The app's top-right menu contains API connection settings. For the Android emulator, the default gateway address is http://10.0.2.2:8000/. For a physical phone, use your computer's LAN IP while both devices share a network, or a deployed HTTPS address. Ensure the backend is reachable from the phone.
+
+## Current scope
+
+Implemented: chat-first screen, Wimble model selector, message history during the app session, streamed chat client, editable gateway URL, and bottom navigation.
+
+Not yet implemented: persistent accounts/history, file upload and parsing, voice capture, web search, deep research, calendar, document/image tools, and executable W Code. These should be added as real integrations, not visual-only promises.
