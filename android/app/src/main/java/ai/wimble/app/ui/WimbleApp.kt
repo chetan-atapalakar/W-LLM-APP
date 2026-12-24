@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -249,6 +250,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
 
     if (showSettings) {
         var url by remember { mutableStateOf(viewModel.baseUrl) }
+        var gatewayToken by remember { mutableStateOf(viewModel.gatewayToken) }
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("API connection", color = ink) },
@@ -258,7 +260,18 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true, placeholder = { Text("https://your-api.example.com/") })
                     Spacer(Modifier.height(7.dp))
-                    Text("Provider keys stay on the backend. This setting only changes the gateway address.", color = muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Gateway access token", color = muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = gatewayToken,
+                        onValueChange = { gatewayToken = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        placeholder = { Text("Optional in development") }
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Text("This is the Wimble gateway access token, not a provider API key. It is encrypted with Android Keystore. Provider keys stay on the backend.", color = muted, fontSize = 11.sp)
                     if (urlDraftError != null) {
                         Spacer(Modifier.height(6.dp))
                         Text(urlDraftError.orEmpty(), color = Color(0xFF9A3F32), fontSize = 11.sp)
@@ -268,6 +281,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
             confirmButton = {
                 TextButton(onClick = {
                     if (viewModel.setBaseUrl(url)) {
+                        viewModel.setGatewayToken(gatewayToken)
                         prefs.edit().putString("api_base_url", viewModel.baseUrl).apply()
                         showSettings = false
                         urlDraftError = null

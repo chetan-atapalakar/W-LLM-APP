@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -17,8 +18,9 @@ import java.util.concurrent.TimeUnit
 
 data class ApiMessage(val role: String, val content: String)
 
-class ChatApi(baseUrl: String) {
-    private val normalizedBaseUrl = normalizeBaseUrl(baseUrl)
+class ChatApi(baseUrl: String, gatewayToken: String = "") {
+    private val baseUrl = normalizeBaseUrl(baseUrl)
+    private val gatewayToken = gatewayToken.trim()
     private val client = sharedClient
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -26,10 +28,9 @@ class ChatApi(baseUrl: String) {
         onResult: (Map<String, Boolean>) -> Unit,
         onError: (String) -> Unit
     ): Call {
-        val request = Request.Builder()
-            .url(normalizedBaseUrl.newBuilder().addPathSegments("v1/models").build())
-            .get()
-            .build()
+        val request = authorizedRequest(
+            Request.Builder().url(baseUrl.newBuilder().addPathSegments("v1/models").build())
+        ).get().build()
 
         val call = client.newCall(request)
         call.enqueue(object : Callback {
@@ -42,7 +43,7 @@ class ChatApi(baseUrl: String) {
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     if (!response.isSuccessful) {
-                        postError(onError, "Model registry returned HTTP ${response.code}.")
+                        postError(onError, gatewayError(response))
                         return
                     }
 
@@ -54,9 +55,7 @@ class ChatApi(baseUrl: String) {
                             for (index in 0 until items.length()) {
                                 val item = items.optJSONObject(index) ?: continue
                                 val label = item.optString("label").trim()
-                                if (label.isNotEmpty()) {
-                                    put(label, item.optBoolean("available", false))
-                                }
+                                if (label.isNotEmpty()) put(label, item.optBoolean("available", false))
                             }
                         }
                         mainHandler.post { onResult(availability) }
@@ -93,9 +92,11 @@ class ChatApi(baseUrl: String) {
             .put("stream", true)
             .toString()
 
-        val request = Request.Builder()
-            .url(normalizedBaseUrl.newBuilder().addPathSegments("v1/chat/completions").build())
-            .header("Accept", "text/event-stream")
+        val request = authorizedRequest(
+            Request.Builder()
+                .url(baseUrl.newBuilder().addPathSegments("v1/chat/completions").build())
+                .header("Accept", "text/event-stream")
+        )
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -110,14 +111,7 @@ class ChatApi(baseUrl: String) {
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     if (!response.isSuccessful) {
-                        val body = response.body?.string().orEmpty()
-                        val detail = runCatching {
-                            JSONObject(body).optString("detail")
-                        }.getOrNull().orEmpty()
-                        postError(
-                            onError,
-                            detail.ifBlank { "Wimble gateway returned HTTP ${response.code}." }
-                        )
+                        postError(onError, gatewayError(response))
                         return
                     }
 
@@ -131,9 +125,7 @@ class ChatApi(baseUrl: String) {
                         var failed = false
                         while (!call.isCanceled() && !source.exhausted()) {
                             val line = source.readUtf8Line() ?: continue
-                            if (line.isBlank() || line.startsWith(":") || !line.startsWith("data:")) {
-                                continue
-                            }
+                            if (line.isBlank() || line.startsWith(":") || !line.startsWith("data:")) continue
 
                             val data = line.removePrefix("data:").trim()
                             if (data == "[DONE]") break
@@ -142,25 +134,20 @@ class ChatApi(baseUrl: String) {
                             when (event.optString("type")) {
                                 "delta" -> {
                                     val chunk = event.optString("text")
-                                    if (chunk.isNotEmpty()) {
-                                        mainHandler.post { onDelta(chunk) }
-                                    }
+                                    if (chunk.isNotEmpty()) mainHandler.post { onDelta(chunk) }
                                 }
                                 "error" -> {
                                     failed = true
-                                    val errorMessage = event.optString(
-                                        "message",
-                                        "The model provider returned an error."
+                                    postError(
+                                        onError,
+                                        event.optString("message", "The model provider returned an error.")
                                     )
-                                    postError(onError, errorMessage)
                                     break
                                 }
                             }
                         }
 
-                        if (!failed && !call.isCanceled()) {
-                            mainHandler.post { onComplete() }
-                        }
+                        if (!failed && !call.isCanceled()) mainHandler.post { onComplete() }
                     } catch (exception: Exception) {
                         if (!call.isCanceled()) {
                             postError(onError, exception.message ?: "The response stream was interrupted.")
@@ -170,6 +157,17 @@ class ChatApi(baseUrl: String) {
             }
         })
         return call
+    }
+
+    private fun authorizedRequest(builder: Request.Builder): Request.Builder {
+        if (gatewayToken.isNotEmpty()) builder.header("Authorization", "Bearer $gatewayToken")
+        return builder
+    }
+
+    private fun gatewayError(response: Response): String {
+        val body = response.body?.string().orEmpty()
+        val detail = runCatching { JSONObject(body).optString("detail") }.getOrNull().orEmpty()
+        return detail.ifBlank { "Wimble gateway returned HTTP ${response.code}." }
     }
 
     private fun postError(callback: (String) -> Unit, message: String) {
@@ -186,15 +184,27 @@ class ChatApi(baseUrl: String) {
             .retryOnConnectionFailure(true)
             .build()
 
-        fun normalizeBaseUrl(value: String): okhttp3.HttpUrl {
+        fun normalizeBaseUrl(value: String): HttpUrl {
             val raw = value.trim()
             val withSlash = if (raw.endsWith("/")) raw else "$raw/"
             val url = withSlash.toHttpUrlOrNull()
                 ?: throw IllegalArgumentException("Enter a valid backend URL.")
-            require(url.scheme == "https" || url.host == "10.0.2.2" || url.host == "localhost" || url.host.startsWith("192.168.") || url.host.startsWith("10.")) {
+            require(
+                url.scheme == "https" || isLocalDevelopmentHost(url.host)
+            ) {
                 "Use HTTPS for a remote backend. HTTP is allowed only for local development."
             }
             return url
+        }
+
+        fun isLocalDevelopmentHost(host: String): Boolean {
+            if (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2") return true
+            if (host.startsWith("10." ) || host.startsWith("192.168.")) return true
+            if (host.startsWith("172.")) {
+                val secondOctet = host.removePrefix("172.").substringBefore(".").toIntOrNull()
+                return secondOctet in 16..31
+            }
+            return false
         }
     }
 }

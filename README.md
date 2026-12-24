@@ -61,3 +61,8 @@ The app's top-right menu contains API connection settings. For the Android emula
 Implemented: chat-first screen, Wimble model selector, streamed chat client, editable gateway URL, bottom navigation, and a local Room database for saved conversations and their messages. The Library is currently device-local, not cloud-synced.
 
 Not yet implemented: cloud-synced accounts/history, file upload and parsing, voice capture, web search, deep research, calendar, document/image tools, and executable W Code. These should be added as real integrations, not visual-only promises.
+
+
+## Gateway security
+
+For production, set `APP_ENV=production` and configure a strong `WIMBLE_GATEWAY_TOKEN` in the backend environment. Enter the same token in the Android app's API connection settings. The app stores this gateway token encrypted using Android Keystore. This is distinct from provider API keys, which remain only on the backend. Development mode permits an empty gateway token for local testing.

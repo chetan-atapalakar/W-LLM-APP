@@ -11,6 +11,7 @@ import ai.wimble.app.data.ApiMessage
 import ai.wimble.app.data.ChatApi
 import ai.wimble.app.data.ConversationEntity
 import ai.wimble.app.data.MessageEntity
+import ai.wimble.app.data.SecureTokenStore
 import ai.wimble.app.data.WimbleDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,6 +40,7 @@ data class SavedConversation(
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val database = WimbleDatabase.get(application)
     private val dao = database.conversationDao()
+    private val tokenStore = SecureTokenStore(application)
     private val persistenceMutex = Mutex()
 
     private var activeChatCall: Call? = null
@@ -56,6 +58,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var baseUrl by mutableStateOf("http://10.0.2.2:8000/")
         private set
+    var gatewayToken by mutableStateOf(tokenStore.read().orEmpty())
+        private set
     var baseUrlError by mutableStateOf<String?>(null)
         private set
     var modelAvailability by mutableStateOf<Map<String, Boolean>>(emptyMap())
@@ -63,7 +67,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var modelStatusMessage by mutableStateOf<String?>(null)
         private set
 
-    private var api = ChatApi(baseUrl)
+    private var api = ChatApi(baseUrl, gatewayToken)
 
     init {
         refreshConversations()
@@ -119,7 +123,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBaseUrl(value: String): Boolean {
         return try {
-            val candidate = ChatApi(value)
+            val candidate = ChatApi(value, gatewayToken)
             val normalized = value.trim().let { if (it.endsWith("/")) it else "$it/" }
             cancelActiveRequest()
             activeModelCall?.cancel()
@@ -133,6 +137,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             baseUrlError = exception.message ?: "Invalid backend URL."
             false
         }
+    }
+
+    fun setGatewayToken(value: String) {
+        val normalized = value.trim()
+        tokenStore.write(normalized)
+        gatewayToken = normalized
+        api = ChatApi(baseUrl, gatewayToken)
+        refreshModels()
     }
 
     private fun persistCurrent() {
@@ -292,7 +304,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         cancelActiveRequest()
         activeModelCall?.cancel()
-        database.close()
         super.onCleared()
     }
 }
