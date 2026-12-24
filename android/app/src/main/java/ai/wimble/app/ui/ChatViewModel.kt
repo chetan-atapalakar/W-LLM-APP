@@ -125,6 +125,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val candidate = ChatApi(value, gatewayToken)
             val normalized = value.trim().let { if (it.endsWith("/")) it else "$it/" }
+            if (state.isSending) persistCurrent()
             cancelActiveRequest()
             activeModelCall?.cancel()
             modelRefreshGeneration++
@@ -206,7 +207,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         requestGeneration++
         activeChatCall?.cancel()
         activeChatCall = null
-        if (state.isSending) state = state.copy(isSending = false)
+        if (state.isSending) {
+            val current = state.messages.toMutableList()
+            if (current.lastOrNull()?.let { it.role == "assistant" && it.content.isBlank() } == true) {
+                current.removeAt(current.lastIndex)
+            }
+            state = state.copy(messages = current, isSending = false)
+        }
     }
 
     private fun isCurrentRequest(generation: Long, conversationId: String): Boolean {
