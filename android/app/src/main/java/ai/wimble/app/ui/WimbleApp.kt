@@ -173,7 +173,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                                                     Text(name, color = ink)
                                                     Text(when (name) { "W Synax" -> "Reasoning"; "W Clarix" -> "Writing and analysis"; "W Velocx" -> "Fast model"; else -> "Coding · ERGO slot" }, color = muted, fontSize = 11.sp)
                                                     val statusText = when (modelAvailability[name]) {
-                                                        true -> "Connected"
+                                                        true -> "Configured"
                                                         false -> "API setup required"
                                                         null -> modelStatusMessage ?: "Checking gateway"
                                                     }

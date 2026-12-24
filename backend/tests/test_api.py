@@ -362,3 +362,36 @@ def test_model_catalogue_requires_credentials_but_not_selected_model():
     )
     models = asyncio.run(list_provider_models(config, transport=httpx.MockTransport(handler)))
     assert models == ["model-a", "model-b"]
+
+
+def test_anthropic_adapter_merges_adjacent_roles_and_extracts_system():
+    from app.providers import _anthropic_messages
+
+    system, conversation = _anthropic_messages([
+        {"role": "system", "content": "Be concise."},
+        {"role": "user", "content": "First part"},
+        {"role": "user", "content": "Second part"},
+        {"role": "assistant", "content": "Answer"},
+        {"role": "assistant", "content": "Continued"},
+        {"role": "user", "content": "Follow up"},
+    ])
+
+    assert system == "Be concise."
+    assert conversation == [
+        {"role": "user", "content": "First part\\n\\nSecond part"},
+        {"role": "assistant", "content": "Answer\\n\\nContinued"},
+        {"role": "user", "content": "Follow up"},
+    ]
+
+
+def test_anthropic_adapter_rejects_assistant_led_context():
+    from app.providers import _anthropic_messages
+
+    try:
+        _anthropic_messages([
+            {"role": "assistant", "content": "Earlier assistant response"},
+            {"role": "user", "content": "Next question"},
+        ])
+        raise AssertionError("Expected assistant-led context to be rejected")
+    except ValueError as error:
+        assert "begin with a user message" in str(error)

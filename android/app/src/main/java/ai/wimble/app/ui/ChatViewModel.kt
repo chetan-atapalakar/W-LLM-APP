@@ -278,7 +278,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         state = state.copy(messages = history + ChatMessage("assistant", ""), isSending = true, error = null)
         persistCurrent()
 
-        val apiHistory = history.takeLast(100).map { ApiMessage(it.role, it.content) }
+        val contextWindow = history.takeLast(100).let { recent ->
+            // Claude Messages requires the first conversation turn to be a user turn.
+            if (recent.firstOrNull()?.role == "assistant") recent.drop(1) else recent
+        }
+        val apiHistory = contextWindow.map { ApiMessage(it.role, it.content) }
         activeChatCall = api.stream(
             model = model,
             messages = apiHistory,
