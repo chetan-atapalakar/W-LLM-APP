@@ -2,26 +2,26 @@
 
 **Win your day. In at your own pace.**
 
-Wimble is a chat-first personal AI workspace. This repository contains the Android client and a server-side gateway for Wimble's model identities.
+Wimble is a chat-first personal AI workspace. This repository contains the Android client and a secure backend gateway for Wimble's model identities.
 
 ## Wimble model identities
 
-| Wimble name | Intended role |
-|---|---|
-| **W Synax** | Reasoning and general assistant |
-| **W Clarix** | Writing, synthesis and analysis |
-| **W Velocx** | Fast model slot |
-| **W Code** | Coding model slot (ERGO integration) |
+| Wimble name | Provider adapter | Purpose |
+|---|---|---|
+| **W Synax** | OpenAI-compatible Chat Completions | Reasoning and general assistance |
+| **W Clarix** | Native Anthropic Messages API | Writing and analysis |
+| **W Velocx** | Gemini OpenAI-compatible endpoint | Fast model slot |
+| **W Code** | Pending ERGO contract | Coding workspace |
 
-These are Wimble-facing product names. Provider/model mapping is configured on the backend. They do not imply that a provider has already been connected.
+Provider brands and credentials remain server-side. Model names are Wimble-facing identities; set the actual provider model IDs in the backend environment.
 
-## Project structure
+## Repository structure
 
 - android/ — Kotlin + Jetpack Compose Android application
-- backend/ — FastAPI gateway and streaming provider adapter
-- .github/workflows/ — automated backend tests and Android build
+- backend/ — FastAPI gateway and provider-specific streaming adapters
+- .github/workflows/ — backend, APK and Android database checks
 
-## Backend setup
+## 1. Configure the backend
 
 From the repository root:
 
@@ -32,37 +32,80 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
+~~~
+
+You have three provider keys. Put each key in the matching private backend variable:
+
+~~~env
+# W Synax — OpenAI
+W_SYNAX_API_KEY=
+W_SYNAX_MODEL=
+
+# W Clarix — Anthropic Claude
+W_CLARIX_API_KEY=
+W_CLARIX_MODEL=
+
+# W Velocx — Google Gemini
+W_VELOCX_API_KEY=
+W_VELOCX_MODEL=
+~~~
+
+The official base URLs and protocol adapters are already configured as defaults. You normally only need to enter the API keys first; do not change the base URLs unless you are intentionally using a provider proxy.
+
+Generate a separate Wimble gateway token:
+
+~~~bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+~~~
+
+Set it as `WIMBLE_GATEWAY_TOKEN` in the backend environment. Enter the same token in the Android app's API connection screen. This is not an AI-provider key.
+
+Set `APP_ENV=production` for a public deployment. Keep `ALLOW_UNAUTHENTICATED_DEVELOPMENT=false`. Never commit `.env`, paste keys into GitHub, or put provider keys in Android.
+
+## 2. Discover real model IDs
+
+The backend exposes a protected provider catalogue endpoint. After setting each API key and the gateway token, start the backend:
+
+~~~bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ~~~
 
-Add your API configuration to backend/.env:
+Then query these endpoints with your Wimble gateway token:
 
-- W_SYANX_BASE_URL, W_SYANX_API_KEY, W_SYANX_MODEL
-- W_CLARIX_BASE_URL, W_CLARIX_API_KEY, W_CLARIX_MODEL
-- W_VELOCX_BASE_URL, W_VELOCX_API_KEY, W_VELOCX_MODEL
-- W_CODE_BASE_URL, W_CODE_API_KEY, W_CODE_MODEL
+~~~bash
+curl http://127.0.0.1:8000/v1/providers/W%20Synax/models -H "Authorization: Bearer YOUR_WIMBLE_GATEWAY_TOKEN"
+curl http://127.0.0.1:8000/v1/providers/W%20Clarix/models -H "Authorization: Bearer YOUR_WIMBLE_GATEWAY_TOKEN"
+curl http://127.0.0.1:8000/v1/providers/W%20Velocx/models -H "Authorization: Bearer YOUR_WIMBLE_GATEWAY_TOKEN"
+~~~
 
-The current adapter expects an OpenAI-compatible endpoint shaped as BASE_URL + /chat/completions. BASE_URL should include any required API version prefix, such as /v1. Streaming responses must contain SSE data chunks with choices[0].delta.content. APIs using another schema need a dedicated adapter. Keep real keys only in the backend environment; never commit .env or place keys in Android.
+Each endpoint returns model IDs accessible to that API key. Choose one suitable text/chat model per provider and put its exact ID into the corresponding `W_*_MODEL` variable. The catalogue call validates provider authentication without generating a billable chat completion. Keep the returned IDs private to your configuration if needed; they are not credentials.
 
-An unconfigured model returns HTTP 503 instead of a fabricated answer.
+## 3. Provider protocols implemented
 
-- GET /health — gateway health
-- GET /v1/models — Wimble model registry
-- POST /v1/chat/completions — streamed chat
+- **W Synax:** `POST {W_SYNAX_BASE_URL}/chat/completions`, Bearer API key, OpenAI-compatible SSE.
+- **W Clarix:** native `POST {W_CLARIX_BASE_URL}/messages`, `x-api-key`, `anthropic-version`, Claude Messages SSE. System messages are mapped to Anthropic's top-level system field; only user/assistant messages are sent as conversation turns.
+- **W Velocx:** Gemini's documented OpenAI-compatible endpoint, `POST {W_VELOCX_BASE_URL}/chat/completions`, Bearer API key, OpenAI-compatible SSE.
+- **W Code:** left unavailable until the ERGO API's actual request/response contract is supplied.
 
-## Android setup
+The gateway normalizes provider text deltas into one Wimble SSE contract. It verifies the provider-specific terminal event before marking a stream complete. It deliberately omits temperature unless a client explicitly supplies it, because some reasoning models reject that parameter.
 
-Open the android/ folder in Android Studio. Use JDK 17 and Android SDK 35.
+## 4. Test the backend
 
-The app's top-right menu contains API connection settings. For the Android emulator, the default gateway address is http://10.0.2.2:8000/. For a physical phone, use your computer's LAN IP while both devices share a network, or a deployed HTTPS address. Ensure the backend is reachable from the phone.
+~~~bash
+cd backend
+PYTHONPATH=. pytest -q
+~~~
+
+The test suite uses mock HTTP transports. It verifies each provider's URL, authentication header, request schema, stream parsing, incomplete-stream handling, and model catalogue parsing without using your real keys or making billable provider calls.
+
+## 5. Android connection
+
+Open the `android/` folder in Android Studio. Use JDK 17 and Android SDK 35.
+
+The app's top-right menu contains API connection settings. For the Android emulator, the default gateway address is `http://10.0.2.2:8000/`. For a physical phone, use your computer's LAN IP while both devices share a network, or a deployed HTTPS address. Set the Wimble gateway token in the app; provider keys never go into Android.
 
 ## Current scope
 
-Implemented: chat-first screen, Wimble model selector, streamed chat client, editable gateway URL, bottom navigation, and a local Room database for saved conversations and their messages. The Library supports full-text search, rename, pinning and plain-text export. The Room migration and persistence rules have automated Android instrumentation tests against an Android emulator. Existing Room databases migrate to the new schema without dropping saved history. The Library is currently device-local, not cloud-synced.
+Implemented: chat-first screen, model selector, provider-specific backend streaming adapters, protected model-catalogue endpoint, local Room conversation history, Library search, rename, pinning and plain-text export.
 
 Not yet implemented: cloud-synced accounts/history, file upload and parsing, voice capture, web search, deep research, calendar, document/image tools, and executable W Code. These should be added as real integrations, not visual-only promises.
-
-
-## Gateway security
-
-For production, set `APP_ENV=production` and configure a strong `WIMBLE_GATEWAY_TOKEN` in the backend environment. Enter the same token in the Android app's API connection settings. The app stores this gateway token encrypted using Android Keystore. This is distinct from provider API keys, which remain only on the backend. Generate a strong token with `python -c "import secrets; print(secrets.token_urlsafe(32))"`, set it as `WIMBLE_GATEWAY_TOKEN` in the backend environment, and paste the same value into the app. A blank token is rejected by default in development and production. Only set `ALLOW_UNAUTHENTICATED_DEVELOPMENT=true` for isolated local development; never use that override on a network-accessible server.

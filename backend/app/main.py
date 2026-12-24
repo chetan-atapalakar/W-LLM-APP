@@ -6,10 +6,15 @@ from fastapi.responses import StreamingResponse
 
 from .core.config import settings
 from .models import ChatRequest
-from .providers import configured, model_configs, stream_chat
+from .providers import (
+    configured,
+    list_provider_models,
+    model_configs,
+    stream_chat,
+)
 
 
-app = FastAPI(title="Wimble AI Gateway", version="0.2.0")
+app = FastAPI(title="Wimble AI Gateway", version="0.3.0")
 
 
 def verify_gateway_access(authorization: str | None) -> None:
@@ -30,7 +35,10 @@ def verify_gateway_access(authorization: str | None) -> None:
     if (
         scheme.lower() != "bearer"
         or not supplied_token
-        or not hmac.compare_digest(supplied_token.encode("utf-8"), expected_token.encode("utf-8"))
+        or not hmac.compare_digest(
+            supplied_token.encode("utf-8"),
+            expected_token.encode("utf-8"),
+        )
     ):
         raise HTTPException(status_code=401, detail="A valid Wimble gateway token is required.")
 
@@ -50,10 +58,31 @@ async def models(authorization: str | None = Header(default=None)):
                 "label": key,
                 "description": config.description,
                 "available": configured(config),
+                "model_id": config.model or None,
             }
             for key, config in model_configs().items()
         ]
     }
+
+
+@app.get("/v1/providers/{wimble_model}/models")
+async def provider_models(
+    wimble_model: str,
+    authorization: str | None = Header(default=None),
+):
+    verify_gateway_access(authorization)
+
+    config = model_configs().get(wimble_model)
+    if config is None:
+        raise HTTPException(status_code=404, detail="Unknown Wimble model identity.")
+
+    try:
+        model_ids = await list_provider_models(config)
+        return {"data": [{"id": model_id} for model_id in model_ids]}
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/v1/chat/completions")
@@ -67,7 +96,7 @@ async def chat(
     if not configured(config):
         raise HTTPException(
             status_code=503,
-            detail=f"{config.label} is not configured. Set its server-side base URL, key and model ID.",
+            detail=f"{config.label} is not configured. Set its server-side API key and model ID.",
         )
 
     async def events():
@@ -78,7 +107,7 @@ async def chat(
                 request.temperature,
             ):
                 if data == "[DONE]":
-                    yield "data: [DONE]\n\n"
+                    yield "data: [DONE]\\n\\n"
                     return
 
                 try:
@@ -86,7 +115,10 @@ async def chat(
                 except json.JSONDecodeError:
                     continue
 
-                choices = payload.get("choices")
+                if isinstance(payload, dict) and payload.get("error"):
+                    raise RuntimeError("The provider returned an API error.")
+
+                choices = payload.get("choices") if isinstance(payload, dict) else None
                 if not isinstance(choices, list) or not choices:
                     continue
 
@@ -99,12 +131,12 @@ async def chat(
                 content = delta.get("content")
                 if isinstance(content, str) and content:
                     event = json.dumps({"type": "delta", "text": content})
-                    yield f"data: {event}\n\n"
+                    yield f"data: {event}\\n\\n"
 
-            yield "data: [DONE]\n\n"
+            yield "data: [DONE]\\n\\n"
         except Exception as exc:
             event = json.dumps({"type": "error", "message": str(exc)})
-            yield f"data: {event}\n\n"
+            yield f"data: {event}\\n\\n"
 
     return StreamingResponse(
         events(),
