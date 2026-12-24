@@ -395,3 +395,29 @@ def test_anthropic_adapter_rejects_assistant_led_context():
         raise AssertionError("Expected assistant-led context to be rejected")
     except ValueError as error:
         assert "begin with a user message" in str(error)
+
+
+def test_anthropic_model_catalogue_uses_documented_bearer_auth():
+    async def handler(request: httpx.Request):
+        assert request.url.path == "/v1/models"
+        assert request.headers["authorization"] == "Bearer claude-catalogue-key"
+        assert request.headers["anthropic-version"] == "2026-10-21"
+        assert request.url.params["limit"] == "1000"
+        return httpx.Response(
+            200,
+            json={"data": [{"id": "claude-model-a"}, {"id": "claude-model-b"}], "has_more": False},
+        )
+
+    config = ModelConfig(
+        label="W Clarix",
+        description="test",
+        provider="anthropic_messages",
+        base_url="https://api.anthropic.com/v1",
+        api_key="claude-catalogue-key",
+        model="",
+        api_version="2026-10-21",
+    )
+    models = asyncio.run(
+        list_provider_models(config, transport=httpx.MockTransport(handler))
+    )
+    assert models == ["claude-model-a", "claude-model-b"]

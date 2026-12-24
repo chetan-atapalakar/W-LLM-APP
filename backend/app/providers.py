@@ -302,11 +302,14 @@ async def list_provider_models(
     headers = {
         "Accept": "application/json",
     }
+    params: dict[str, int] = {}
     if config.provider == "anthropic_messages":
+        # The Anthropic Models API documents Bearer auth and accepts up to 1,000 rows.
         headers.update({
-            "x-api-key": config.api_key,
+            "Authorization": f"Bearer {config.api_key}",
             "anthropic-version": config.api_version,
         })
+        params["limit"] = 1000
         provider_name = "W Clarix"
     else:
         headers["Authorization"] = f"Bearer {config.api_key}"
@@ -319,7 +322,7 @@ async def list_provider_models(
         follow_redirects=False,
         transport=transport,
     ) as client:
-        response = await client.get(url, headers=headers)
+        response = await client.get(url, headers=headers, params=params)
         if not response.is_success:
             raise _provider_http_error(response, provider_name)
 
