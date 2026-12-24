@@ -16,6 +16,7 @@ def test_health_is_public():
 def test_wimble_model_identities_are_exposed_in_development():
     original_token = settings.wimble_gateway_token
     original_environment = settings.app_env
+    original_allow_unauthenticated = settings.allow_unauthenticated_development
     settings.wimble_gateway_token = ""
     settings.app_env = "development"
     settings.allow_unauthenticated_development = True
@@ -31,6 +32,7 @@ def test_wimble_model_identities_are_exposed_in_development():
     finally:
         settings.wimble_gateway_token = original_token
         settings.app_env = original_environment
+        settings.allow_unauthenticated_development = original_allow_unauthenticated
 
 
 def test_gateway_rejects_missing_or_invalid_token():
@@ -60,6 +62,7 @@ def test_gateway_rejects_missing_or_invalid_token():
 def test_production_refuses_to_run_without_gateway_token():
     original_token = settings.wimble_gateway_token
     original_environment = settings.app_env
+    original_allow_unauthenticated = settings.allow_unauthenticated_development
     settings.wimble_gateway_token = ""
     settings.app_env = "production"
     settings.allow_unauthenticated_development = True
@@ -69,6 +72,7 @@ def test_production_refuses_to_run_without_gateway_token():
     finally:
         settings.wimble_gateway_token = original_token
         settings.app_env = original_environment
+        settings.allow_unauthenticated_development = original_allow_unauthenticated
 
 
 def test_development_requires_explicit_unauthenticated_opt_in():
@@ -90,6 +94,7 @@ def test_development_requires_explicit_unauthenticated_opt_in():
 def test_unconfigured_model_returns_clear_503():
     original_token = settings.wimble_gateway_token
     original_environment = settings.app_env
+    original_allow_unauthenticated = settings.allow_unauthenticated_development
     settings.wimble_gateway_token = ""
     settings.app_env = "development"
     settings.allow_unauthenticated_development = True
@@ -105,6 +110,7 @@ def test_unconfigured_model_returns_clear_503():
     finally:
         settings.wimble_gateway_token = original_token
         settings.app_env = original_environment
+        settings.allow_unauthenticated_development = original_allow_unauthenticated
 
 
 def test_chat_request_rejects_unknown_model_and_excessive_history():
@@ -142,6 +148,7 @@ def test_chat_stream_transforms_provider_chunks(monkeypatch):
 
     monkeypatch.setattr(settings, "app_env", "development")
     monkeypatch.setattr(settings, "wimble_gateway_token", "")
+    monkeypatch.setattr(settings, "allow_unauthenticated_development", True)
     monkeypatch.setattr(settings, "w_synax_base_url", "https://provider.example/v1")
     monkeypatch.setattr(settings, "w_synax_api_key", "test-key")
     monkeypatch.setattr(settings, "w_synax_model", "provider-model")
