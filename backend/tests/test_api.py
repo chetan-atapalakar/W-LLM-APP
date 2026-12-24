@@ -100,3 +100,45 @@ def test_chat_request_rejects_unknown_model_and_excessive_history():
         },
     )
     assert too_many_messages.status_code == 422
+
+
+
+def test_chat_request_rejects_oversized_message():
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "W Synax",
+            "messages": [{"role": "user", "content": "x" * 50_001}],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_chat_stream_transforms_provider_chunks(monkeypatch):
+    import json
+    import app.main as main_module
+
+    monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(settings, "wimble_gateway_token", "")
+    monkeypatch.setattr(settings, "w_synax_base_url", "https://provider.example/v1")
+    monkeypatch.setattr(settings, "w_synax_api_key", "test-key")
+    monkeypatch.setattr(settings, "w_synax_model", "provider-model")
+
+    async def fake_stream_chat(config, messages, temperature):
+        assert config.label == "W Synax"
+        assert messages[-1]["content"] == "Test stream"
+        yield json.dumps({"choices": [{"delta": {"content": "Hello"}}]})
+        yield "[DONE]"
+
+    monkeypatch.setattr(main_module, "stream_chat", fake_stream_chat)
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "W Synax",
+            "messages": [{"role": "user", "content": "Test stream"}],
+        },
+    )
+
+    assert response.status_code == 200
+    assert '"type": "delta", "text": "Hello"' in response.text
+    assert "data: [DONE]" in response.text

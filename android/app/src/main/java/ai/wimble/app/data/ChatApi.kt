@@ -189,6 +189,9 @@ class ChatApi(baseUrl: String, gatewayToken: String = "") {
             val withSlash = if (raw.endsWith("/")) raw else "$raw/"
             val url = withSlash.toHttpUrlOrNull()
                 ?: throw IllegalArgumentException("Enter a valid backend URL.")
+            require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null) {
+                "Do not include credentials, query parameters or fragments in the backend URL."
+            }
             require(
                 url.scheme == "https" || isLocalDevelopmentHost(url.host)
             ) {

@@ -216,6 +216,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun send(text: String, model: String) {
         val prompt = text.trim()
         if (prompt.isEmpty() || state.isSending) return
+        if (prompt.length > 50_000) {
+            state = state.copy(error = "Messages must be 50,000 characters or fewer.")
+            return
+        }
 
         val conversationId = currentConversationId ?: UUID.randomUUID().toString()
         currentConversationId = conversationId
@@ -225,7 +229,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         state = state.copy(messages = history + ChatMessage("assistant", ""), isSending = true, error = null)
         persistCurrent()
 
-        val apiHistory = history.map { ApiMessage(it.role, it.content) }
+        val apiHistory = history.takeLast(100).map { ApiMessage(it.role, it.content) }
         activeChatCall = api.stream(
             model = model,
             messages = apiHistory,

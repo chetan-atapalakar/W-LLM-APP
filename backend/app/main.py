@@ -87,7 +87,12 @@ async def chat(
                 if not isinstance(choices, list) or not choices:
                     continue
 
-                delta = choices[0].get("delta") or {}
+                choice = choices[0]
+                if not isinstance(choice, dict):
+                    continue
+                delta = choice.get("delta")
+                if not isinstance(delta, dict):
+                    continue
                 content = delta.get("content")
                 if isinstance(content, str) and content:
                     event = json.dumps({"type": "delta", "text": content})
