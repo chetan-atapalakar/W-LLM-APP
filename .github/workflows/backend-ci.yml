@@ -41,6 +41,20 @@ jobs:
           gradle-version: "8.9"
       - name: Build debug and release variants
         run: gradle -p android assembleDebug assembleRelease
+      - name: Package debug APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Wimble-debug.apk
+          sha256sum dist/Wimble-debug.apk > dist/Wimble-debug.apk.sha256
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wimble-debug-APK
+          path: |
+            dist/Wimble-debug.apk
+            dist/Wimble-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
 
   android-database-tests:
     runs-on: ubuntu-latest
