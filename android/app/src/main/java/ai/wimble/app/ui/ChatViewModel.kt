@@ -139,7 +139,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setGatewayToken(value: String): Boolean {
+    fun updateGatewayToken(value: String): Boolean {
         val normalized = value.trim()
         return try {
             tokenStore.write(normalized)
