@@ -41,6 +41,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
     val state = viewModel.state
     val modelAvailability = viewModel.modelAvailability
     val modelStatusMessage = viewModel.modelStatusMessage
+    val savedConversations = viewModel.conversations
     var draft by remember { mutableStateOf("") }
     var selectedModel by remember { mutableStateOf("W Synax") }
     var selectedTab by remember { mutableStateOf("Chat") }
@@ -80,7 +81,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                         DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             DropdownMenuItem(text = { Text("API connection") }, onClick = { moreMenu = false; showSettings = true })
                             DropdownMenuItem(text = { Text("Refresh model status") }, onClick = { moreMenu = false; viewModel.refreshModels() })
-                            DropdownMenuItem(text = { Text("New chat") }, onClick = { moreMenu = false; viewModel.newChat(); draft = "" })
+                            DropdownMenuItem(text = { Text("New chat") }, onClick = { moreMenu = false; viewModel.newChat(); draft = ""; selectedModel = "W Synax" })
                         }
                     }
                 }
@@ -222,7 +223,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                         }
                     }
                 }
-                "Library" -> EmptyDestination("Library", "Saved conversations and references will live here.")
+                "Library" -> LibraryDestination(\n                    conversations = savedConversations,\n                    onOpen = { conversation ->\n                        viewModel.openConversation(conversation.id)\n                        selectedModel = conversation.model\n                        selectedTab = "Chat"\n                    },\n                    onDelete = { id -> viewModel.deleteConversation(id) }\n                )
                 "Code" -> EmptyDestination("W Code", "The coding workspace will appear here when its execution flow is connected.")
                 else -> EmptyDestination("Workspace", "Your connected tools and workspaces will be organised here.")
             }
