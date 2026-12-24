@@ -21,6 +21,17 @@ class ChatViewModel : ViewModel() {
         private set
 
     private var api = ChatApi(baseUrl)
+    var modelAvailability by mutableStateOf<Map<String, Boolean>>(emptyMap())
+        private set
+    var modelStatusMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun refreshModels() {
+        api.fetchModels(
+            onResult = { availability -> modelAvailability = availability; modelStatusMessage = null },
+            onError = { message -> modelStatusMessage = message }
+        )
+    }
 
     fun setBaseUrl(value: String) {
         val normalized = value.trim()

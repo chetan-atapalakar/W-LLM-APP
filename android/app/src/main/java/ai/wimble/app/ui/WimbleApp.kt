@@ -39,6 +39,8 @@ private val canvas = Color(0xFFF8F8F5)
 fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
     val context = LocalContext.current
     val state = viewModel.state
+    val modelAvailability = viewModel.modelAvailability
+    val modelStatusMessage = viewModel.modelStatusMessage
     var draft by remember { mutableStateOf("") }
     var selectedModel by remember { mutableStateOf("W Synax") }
     var selectedTab by remember { mutableStateOf("Chat") }
@@ -55,6 +57,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
     LaunchedEffect(Unit) {
         prefs.getString("api_base_url", null)?.let(viewModel::setBaseUrl)
     }
+    LaunchedEffect(viewModel.baseUrl) { viewModel.refreshModels() }
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.content) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
     }
@@ -76,6 +79,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                         }
                         DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             DropdownMenuItem(text = { Text("API connection") }, onClick = { moreMenu = false; showSettings = true })
+                            DropdownMenuItem(text = { Text("Refresh model status") }, onClick = { moreMenu = false; viewModel.refreshModels() })
                             DropdownMenuItem(text = { Text("New chat") }, onClick = { moreMenu = false; viewModel.newChat(); draft = "" })
                         }
                     }
@@ -163,6 +167,12 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                                                 text = { Column {
                                                     Text(name, color = ink)
                                                     Text(when (name) { "W Synax" -> "Reasoning"; "W Clarix" -> "Writing and analysis"; "W Velocx" -> "Fast model"; else -> "Coding · ERGO slot" }, color = muted, fontSize = 11.sp)
+                                                    val statusText = when (modelAvailability[name]) {
+                                                        true -> "Connected"
+                                                        false -> "API setup required"
+                                                        null -> modelStatusMessage ?: "Checking gateway"
+                                                    }
+                                                    Text(statusText, color = if (modelAvailability[name] == true) Color(0xFF47745A) else muted, fontSize = 10.sp)
                                                 } },
                                                 onClick = { selectedModel = name; modelMenu = false }
                                             )

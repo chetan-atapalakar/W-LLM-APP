@@ -20,6 +20,31 @@ class ChatApi(baseUrl: String) {
         .build()
     private val main = Handler(Looper.getMainLooper())
 
+    fun fetchModels(onResult: (Map<String, Boolean>) -> Unit, onError: (String) -> Unit) {
+        val request = Request.Builder().url(baseUrl + "v1/models").get().build()
+        Thread {
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        main.post { onError("Model registry returned HTTP " + response.code + ".") }
+                        return@use
+                    }
+                    val body = response.body?.string().orEmpty()
+                    val data = JSONObject(body).optJSONArray("data") ?: JSONArray()
+                    val availability = mutableMapOf<String, Boolean>()
+                    for (index in 0 until data.length()) {
+                        val item = data.optJSONObject(index) ?: continue
+                        val label = item.optString("label")
+                        if (label.isNotBlank()) availability[label] = item.optBoolean("available")
+                    }
+                    main.post { onResult(availability) }
+                }
+            } catch (exception: Exception) {
+                main.post { onError(exception.message ?: "Could not reach the Wimble gateway.") }
+            }
+        }.start()
+    }
+
     fun stream(model: String, messages: List<ApiMessage>, onDelta: (String) -> Unit, onError: (String) -> Unit, onComplete: () -> Unit) {
         val messageArray = JSONArray()
         messages.forEach { messageArray.put(JSONObject().put("role", message.role).put("content", message.content)) }
