@@ -344,12 +344,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteConversation(id: String) {
         deletedConversationIds.add(id)
-        if (currentConversationId == id) {
-            cancelActiveRequest()
-            currentConversationId = null
-            activeModel = "W Synax"
-            state = ChatUiState()
-        }
+        val wasCurrentConversation = currentConversationId == id
+        if (wasCurrentConversation) cancelActiveRequest()
+
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 persistenceMutex.withLock {
@@ -357,11 +354,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     loadConversationRecords()
                 }
             }.onSuccess { saved ->
-                withContext(Dispatchers.Main.immediate) { conversations = saved }
+                withContext(Dispatchers.Main.immediate) {
+                    if (currentConversationId == id) {
+                        currentConversationId = null
+                        activeModel = "W Synax"
+                        state = ChatUiState()
+                    }
+                    conversations = saved
+                }
             }.onFailure { exception ->
                 deletedConversationIds.remove(id)
                 withContext(Dispatchers.Main.immediate) {
                     state = state.copy(error = "Could not delete conversation: ${exception.message ?: "database error"}")
+                    if (wasCurrentConversation && currentConversationId == id) persistCurrent()
                 }
             }
         }

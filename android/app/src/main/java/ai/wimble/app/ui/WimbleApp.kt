@@ -85,7 +85,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                         DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             DropdownMenuItem(text = { Text("API connection") }, onClick = { moreMenu = false; showSettings = true })
                             DropdownMenuItem(text = { Text("Refresh model status") }, onClick = { moreMenu = false; viewModel.refreshModels() })
-                            DropdownMenuItem(text = { Text("New chat") }, onClick = { moreMenu = false; viewModel.newChat(); draft = ""; selectedModel = "W Synax" })
+                            DropdownMenuItem(text = { Text("New chat") }, onClick = { moreMenu = false; viewModel.newChat(); draft = ""; selectedModel = "W Synax"; boldMode = false; selectedTab = "Chat" })
                         }
                     }
                 }
