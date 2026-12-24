@@ -327,6 +327,7 @@ private fun ColumnScope.LibraryDestination(
     var renameTarget by remember { mutableStateOf<SavedConversation?>(null) }
     var renameValue by remember { mutableStateOf("") }
     var menuTarget by remember { mutableStateOf<String?>(null) }
+    var deleteTarget by remember { mutableStateOf<SavedConversation?>(null) }
     val filtered = remember(conversations, query) {
         val needle = query.trim()
         if (needle.isEmpty()) conversations
@@ -434,7 +435,7 @@ private fun ColumnScope.LibraryDestination(
                                     text = { Text("Delete", color = Color(0xFF9A3F32)) },
                                     onClick = {
                                         menuTarget = null
-                                        onDelete(conversation.id)
+                                        deleteTarget = conversation
                                     }
                                 )
                             }
@@ -443,6 +444,26 @@ private fun ColumnScope.LibraryDestination(
                 }
             }
         }
+    }
+
+    val deleteConversation = deleteTarget
+    if (deleteConversation != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete conversation?") },
+            text = { Text("“${deleteConversation.title}” and its saved messages will be permanently removed from this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(deleteConversation.id)
+                        deleteTarget = null
+                    }
+                ) { Text("Delete", color = Color(0xFF9A3F32)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
+        )
     }
 
     val target = renameTarget
