@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ai.wimble.app.ui.theme.WimbleTheme
 
-private val modelNames = listOf("W Synax", "W Clarix", "W Velocx", "W Code")
+private const val ONLY_MODEL = "W Velocx"
 private val ink = Color(0xFF191A18)
 private val muted = Color(0xFF777970)
 private val canvas = Color(0xFFF8F8F5)
@@ -42,13 +42,10 @@ private val canvas = Color(0xFFF8F8F5)
 fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
     val context = LocalContext.current
     val state = viewModel.state
-    val modelAvailability = viewModel.modelAvailability
-    val modelStatusMessage = viewModel.modelStatusMessage
     val savedConversations = viewModel.conversations
     var draft by remember { mutableStateOf("") }
-    var selectedModel by remember { mutableStateOf("W Synax") }
+    val selectedModel = ONLY_MODEL
     var selectedTab by remember { mutableStateOf("Chat") }
-    var modelMenu by remember { mutableStateOf(false) }
     var toolsMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -62,7 +59,6 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
     LaunchedEffect(Unit) {
         prefs.getString("api_base_url", null)?.let(viewModel::setBaseUrl)
     }
-    LaunchedEffect(viewModel.baseUrl) { viewModel.refreshModels() }
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.content) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
     }
@@ -75,7 +71,7 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                 }
                 Text("WIMBLE", color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.8.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { viewModel.newChat(); draft = ""; selectedModel = "W Synax"; boldMode = false; selectedTab = "Chat" }) {
+                    IconButton(onClick = { viewModel.newChat(); draft = ""; boldMode = false; selectedTab = "Chat" }) {
                         Icon(Icons.Outlined.Add, contentDescription = "New chat", tint = ink)
                     }
                     Box {
@@ -161,29 +157,13 @@ fun WimbleApp(viewModel: ChatViewModel = viewModel()) = WimbleTheme {
                             )
                             Spacer(Modifier.height(5.dp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Box {
-                                    TextButton(onClick = { modelMenu = true }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
-                                        Text(selectedModel, color = ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                        Text("  ▾", color = muted, fontSize = 11.sp)
-                                    }
-                                    DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
-                                        modelNames.forEach { name ->
-                                            DropdownMenuItem(
-                                                text = { Column {
-                                                    Text(name, color = ink)
-                                                    Text(when (name) { "W Synax" -> "Reasoning"; "W Clarix" -> "Writing and analysis"; "W Velocx" -> "Fast model"; else -> "Coding · ERGO slot" }, color = muted, fontSize = 11.sp)
-                                                    val statusText = when (modelAvailability[name]) {
-                                                        true -> "Configured"
-                                                        false -> "API setup required"
-                                                        null -> modelStatusMessage ?: "Checking gateway"
-                                                    }
-                                                    Text(statusText, color = if (modelAvailability[name] == true) Color(0xFF47745A) else muted, fontSize = 10.sp)
-                                                } },
-                                                onClick = { selectedModel = name; modelMenu = false }
-                                            )
-                                        }
-                                    }
-                                }
+                                Text(
+                                    ONLY_MODEL,
+                                    color = ink,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp)
+                                )
                                 Spacer(Modifier.weight(1f))
                                 IconButton(onClick = { boldMode = !boldMode }, modifier = Modifier.size(34.dp)) {
                                     Text("B", color = if (boldMode) ink else muted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
