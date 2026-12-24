@@ -210,7 +210,7 @@ def test_openai_adapter_uses_bearer_and_normalizes_stream():
         captured["payload"] = json.loads(request.content)
         return httpx.Response(
             200,
-            text='data: {"choices":[{"delta":{"content":"OpenAI"}}]}\\n\\ndata: [DONE]\\n\\n',
+            text='data: {"choices":[{"delta":{"content":"OpenAI"}}]}\n\ndata: [DONE]\n\n',
             headers={"content-type": "text/event-stream"},
         )
 
@@ -233,7 +233,7 @@ def test_openai_adapter_uses_bearer_and_normalizes_stream():
     assert captured["url"] == "https://api.openai.com/v1/chat/completions"
     assert captured["authorization"] == "Bearer openai-test-secret"
     assert captured["payload"]["model"] == "test-model"
-    assert captured["payload"]["temperature"] is None if "temperature" in captured["payload"] else True
+    assert "temperature" not in captured["payload"]
 
 
 def test_gemini_adapter_uses_official_openai_compatible_base_url():
@@ -244,7 +244,7 @@ def test_gemini_adapter_uses_official_openai_compatible_base_url():
         captured["authorization"] = request.headers.get("authorization")
         return httpx.Response(
             200,
-            text='data: {"choices":[{"delta":{"content":"Gemini"}}]}\\n\\ndata: [DONE]\\n\\n',
+            text='data: {"choices":[{"delta":{"content":"Gemini"}}]}\n\ndata: [DONE]\n\n',
             headers={"content-type": "text/event-stream"},
         )
 
@@ -279,12 +279,12 @@ def test_anthropic_adapter_uses_native_messages_and_sse():
         return httpx.Response(
             200,
             text=(
-                'event: message_start\\n'
-                'data: {"type":"message_start","message":{"id":"msg_test"}}\\n\\n'
-                'event: content_block_delta\\n'
-                'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Claude"}}\\n\\n'
-                'event: message_stop\\n'
-                'data: {"type":"message_stop"}\\n\\n'
+                'event: message_start\n'
+                'data: {"type":"message_start","message":{"id":"msg_test"}}\n\n'
+                'event: content_block_delta\n'
+                'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Claude"}}\n\n'
+                'event: message_stop\n'
+                'data: {"type":"message_stop"}\n\n'
             ),
             headers={"content-type": "text/event-stream"},
         )
@@ -322,7 +322,7 @@ def test_anthropic_stream_requires_message_stop():
     async def handler(request: httpx.Request):
         return httpx.Response(
             200,
-            text='event: content_block_delta\\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Partial"}}\\n\\n',
+            text='event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Partial"}}\n\n',
             headers={"content-type": "text/event-stream"},
         )
 

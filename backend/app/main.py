@@ -107,7 +107,7 @@ async def chat(
                 request.temperature,
             ):
                 if data == "[DONE]":
-                    yield "data: [DONE]\\n\\n"
+                    yield "data: [DONE]\n\n"
                     return
 
                 try:
@@ -131,12 +131,12 @@ async def chat(
                 content = delta.get("content")
                 if isinstance(content, str) and content:
                     event = json.dumps({"type": "delta", "text": content})
-                    yield f"data: {event}\\n\\n"
+                    yield f"data: {event}\n\n"
 
-            yield "data: [DONE]\\n\\n"
+            yield "data: [DONE]\n\n"
         except Exception as exc:
             event = json.dumps({"type": "error", "message": str(exc)})
-            yield f"data: {event}\\n\\n"
+            yield f"data: {event}\n\n"
 
     return StreamingResponse(
         events(),
