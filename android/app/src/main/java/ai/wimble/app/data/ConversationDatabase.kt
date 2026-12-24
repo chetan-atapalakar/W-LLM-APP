@@ -10,12 +10,12 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.migration.Migration
-import androidx.room.Upsert
 import androidx.room.PrimaryKey
 import androidx.room.Relation
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.sqlite.db.SupportSQLiteDatabase
 
@@ -63,8 +63,37 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
     suspend fun getConversation(id: String): ConversationEntity?
 
-    @Upsert
-    suspend fun upsertConversation(conversation: ConversationEntity)
+    @Query(
+        "UPDATE conversations SET title = :title, model = :model, " +
+            "createdAt = :createdAt, updatedAt = :updatedAt, " +
+            "pinned = :pinned, titleEdited = :titleEdited WHERE id = :id"
+    )
+    suspend fun updateConversation(
+        id: String,
+        title: String,
+        model: String,
+        createdAt: Long,
+        updatedAt: Long,
+        pinned: Boolean,
+        titleEdited: Boolean
+    ): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertConversation(conversation: ConversationEntity): Long
+
+    @Transaction
+    suspend fun upsertConversation(conversation: ConversationEntity) {
+        val updated = updateConversation(
+            id = conversation.id,
+            title = conversation.title,
+            model = conversation.model,
+            createdAt = conversation.createdAt,
+            updatedAt = conversation.updatedAt,
+            pinned = conversation.pinned,
+            titleEdited = conversation.titleEdited
+        )
+        if (updated == 0) insertConversation(conversation)
+    }
 
     @Query("UPDATE conversations SET title = :title, titleEdited = 1 WHERE id = :id")
     suspend fun renameConversation(id: String, title: String)
