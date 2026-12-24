@@ -27,23 +27,17 @@ jobs:
           java-version: "17"
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis;x86_64'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Verify Android tests and build variants
-        run: gradle -p android testDebugUnitTest assembleDebug assembleRelease
-      - name: Print Android unit test reports on failure
-        if: failure()
-        shell: bash
-        run: |
-          shopt -s nullglob
-          reports=(android/app/build/test-results/testDebugUnitTest/*.xml)
-          if [ ${#reports[@]} -eq 0 ]; then
-            echo "No JUnit XML report was generated."
-          else
-            for report in "${reports[@]}"; do
-              echo "===== ${report} ====="
-              cat "${report}"
-            done
-          fi
+      - name: Run Android database tests and build variants on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: gradle -p android connectedDebugAndroidTest assembleDebug assembleRelease
